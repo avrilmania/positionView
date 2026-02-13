@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>持仓分析</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif;
+        }
+
+        body {
+            background-color: #0a0e14;
+            color: #e6e6e6;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #2a2f3a;
+        }
+
+        h1 {
+            color: #ffffff;
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .description {
+            color: #8c99a6;
+            font-size: 15px;
+            margin-bottom: 20px;
+        }
+
+        .table-container {
+            background-color: #0c111a;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #2a2f3a;
+            display: none;
+            margin-top: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        thead {
+            background-color: #141a24;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        th {
+            padding: 16px 12px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 14px;
+            color: #c5cdd9;
+            border-bottom: 1px solid #2a2f3a;
+            white-space: nowrap;
+        }
+
+        th:not(:last-child) {
+            border-right: 1px solid #2a2f3a;
+        }
+
+        tbody tr {
+            border-bottom: 1px solid #2a2f3a;
+            transition: background-color 0.2s;
+        }
+
+        tbody tr:hover {
+            background-color: #141c29;
+        }
+
+        td {
+            padding: 14px 12px;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        .positive {
+            color: #f44336;
+            font-weight: 600;
+        }
+
+        .negative {
+            color: #4caf50;
+            font-weight: 600;
+        }
+
+        .contract-code {
+            color: #64b5f6;
+            font-weight: 600;
+        }
+
+        .buy {
+            color: #f44336;
+        }
+
+        .sell {
+            color: #4caf50;
+        }
+
+        .summary {
+            background-color: #141a24;
+            padding: 20px;
+            border-top: 1px solid #2a2f3a;
+            display: flex;
+            justify-content: space-between;
+            font-size: 15px;
+        }
+
+        .total-profit {
+            font-weight: 600;
+        }
+
+        .total-positive {
+            color: #f44336;
+        }
+
+        .total-negative {
+            color: #4caf50;
+        }
+
+        .footer-note {
+            text-align: center;
+            margin-top: 30px;
+            color: #8c99a6;
+            font-size: 13px;
+            padding-top: 20px;
+            border-top: 1px solid #2a2f3a;
+        }
+
+        @media (max-width: 1200px) {
+            .table-container {
+                overflow-x: auto;
+            }
+
+            table {
+                min-width: 1000px;
+            }
+        }
+
+        .filter-section {
+            background-color: #141a24;
+            border-radius: 8px;
+            padding: 15px 20px;
+            margin-bottom: 20px;
+            border: 1px solid #2a2f3a;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .filter-section label {
+            color: #c5cdd9;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .filter-select {
+            background-color: #1c2538;
+            color: #e6e6e6;
+            border: 1px solid #3a4356;
+            border-radius: 4px;
+            padding: 8px 12px;
+            font-size: 14px;
+            min-width: 200px;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .filter-select:hover {
+            border-color: #5d6b8f;
+        }
+
+        .filter-select:focus {
+            border-color: #2d4a8a;
+        }
+
+        .filter-select option {
+            background-color: #1c2538;
+            color: #e6e6e6;
+        }
+
+        .sortable-header {
+            cursor: pointer;
+            user-select: none;
+            transition: color 0.2s;
+        }
+
+        .sortable-header:hover {
+            color: #64b5f6;
+        }
+
+        .sort-indicator {
+            margin-left: 5px;
+            font-size: 12px;
+            opacity: 0.6;
+        }
+
+        .upload-btn {
+            background-color: #2d4a8a;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 10px 25px;
+            font-size: 15px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 10px;
+        }
+
+        .upload-btn:hover {
+            background-color: #3a5ca9;
+        }
+
+        .upload-section {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            align-items: center;
+            margin-top: 15px;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .upload-status {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #8c99a6;
+        }
+
+        .upload-status span {
+            margin: 0 10px;
+        }
+
+        .upload-status .success {
+            color: #4caf50;
+        }
+
+        .upload-status .pending {
+            color: #ff9800;
+        }
+
+        .chart-section {
+            background-color: #0c111a;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 20px;
+            border: 1px solid #2a2f3a;
+            display: none;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .chart-title {
+            color: #c5cdd9;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 256px;
+            width: 100%;
+        }
+
+        .popup-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .popup-container {
+            background-color: #0c111a;
+            border-radius: 8px;
+            padding: 30px;
+            min-width: 400px;
+            border: 1px solid #2a2f3a;
+        }
+
+        .popup-title {
+            color: #c5cdd9;
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 25px;
+            text-align: center;
+        }
+
+        .popup-controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .popup-controls label {
+            color: #8c99a6;
+            font-size: 14px;
+        }
+
+        .popup-controls input[type="text"],
+        .popup-controls input[type="number"] {
+            background-color: #1c2538;
+            color: #e6e6e6;
+            border: 1px solid #3a4356;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .popup-controls input[type="text"] {
+            width: 120px;
+        }
+
+        .popup-controls input[type="number"] {
+            width: 100px;
+        }
+
+        .popup-controls input:focus {
+            border-color: #2d4a8a;
+        }
+
+        .popup-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 25px;
+        }
+
+        .popup-buttons .upload-btn {
+            min-width: 80px;
+        }
+
+        .popup-buttons .upload-btn:first-child {
+            background-color: #3a4356;
+        }
+
+        .popup-buttons .upload-btn:first-child:hover {
+            background-color: #4a5366;
+        }
+
+        .add-multiplier-btn {
+            background-color: #2d4a8a;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 8px 16px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 10px;
+        }
+
+        .add-multiplier-btn:hover {
+            background-color: #3a5ca9;
+        }
+
+        .floating-multiplier-btn {
+            position: fixed;
+            right: -200px;
+            top: 150px;
+            background-color: #2d4a8a;
+            color: white;
+            border: none;
+            border-radius: 4px 0 0 4px;
+            padding: 10px 12px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: right 0.3s ease-in-out;
+            z-index: 999;
+            box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.3);
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            letter-spacing: 2px;
+        }
+
+        .floating-multiplier-btn:hover {
+            background-color: #3a5ca9;
+            right: 0;
+        }
+
+        .floating-multiplier-btn.visible {
+            right: 0;
+        }
+
+        .config-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .config-header h2 {
+            color: #c5cdd9;
+            font-size: 18px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>
+                持仓分析
+                <span id="dateDisplay" style="font-size: 16px; font-weight: 400; margin-left: 15px; color: #8c99a6;"></span>
+            </h1>
+            <p class="description">上传实时持仓和持仓敏感度两个CSV文件，自动生成与交易终端一致的持仓明细表格</p>
+            <div class="upload-section">
+                <button class="upload-btn" id="uploadBtn1">上传实时持仓</button>
+                <button class="upload-btn" id="uploadBtn2">上传持仓敏感度</button>
+            </div>
+            <input type="file" id="csvFile1" class="file-input" accept=".csv">
+            <input type="file" id="csvFile2" class="file-input" accept=".csv">
+            <div class="upload-status" id="uploadStatus">
+                <span id="status1">实时持仓: <span class="pending">未上传</span></span>
+                <span id="status2">持仓敏感度: <span class="pending">未上传</span></span>
+            </div>
+        </header>
+
+        <div class="filter-section" id="filterSection" style="display: none;">
+            <label for="contractFilter">筛选基础合约：</label>
+            <select id="contractFilter" class="filter-select">
+                <option value="">全部合约</option>
+            </select>
+            <button class="upload-btn" id="screenshotBtn" style="display: none; margin-left: 15px;">截图</button>
+        </div>
+
+        <div class="chart-section" id="chartSection">
+            <div class="chart-header">
+                <h2 class="chart-title">期权到期盈亏图</h2>
+            </div>
+            <div class="chart-container">
+                <canvas id="profitChart"></canvas>
+            </div>
+        </div>
+
+        <div class="table-container" id="tableContainer">
+            <div class="table-scroll">
+                <table id="positionTable">
+                    <thead>
+                        <tr>
+                            <th>合约代码</th>
+                            <th class="sortable-header" data-sort="direction">买卖 <span class="sort-indicator" id="sortIndicator"></span></th>
+                            <th>总持仓</th>
+                            <th>最新价</th>
+                            <th>开仓均价</th>
+                            <th>浮动盈亏</th>
+                            <th class="sortable-header" data-sort="ratio">比例 <span class="sort-indicator" id="ratioSortIndicator"></span></th>
+                            <th>期权市值</th>
+                            <th>占用保证金</th>
+                            <th>$Delta</th>
+                            <th>Delta</th>
+                            <th>Gamma</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                        <!-- 数据将通过JavaScript动态生成 -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="summary" id="tableSummary">
+                <!-- 汇总信息将通过JavaScript动态生成 -->
+            </div>
+        </div>
+
+        <div class="footer-note">
+            <p>持仓分析系统 © 2026 | 数据仅用于分析展示，实际交易请以交易终端为准</p>
+        </div>
+
+        <button class="floating-multiplier-btn" id="floatingMultiplierBtn">添加合约乘数</button>
+
+        <div class="popup-overlay" id="multiplierPopup">
+            <div class="popup-container">
+                <h2 class="popup-title">添加合约乘数</h2>
+                <div class="popup-controls">
+                    <label>期权前缀:</label>
+                    <input type="text" id="popupOptionPrefix" placeholder="如: IO, MO, 510050">
+                    <label>合约乘数:</label>
+                    <input type="number" id="popupContractMultiplier" placeholder="如: 100">
+                </div>
+                <div class="popup-buttons">
+                    <button class="upload-btn" id="cancelAddMultiplier">取消</button>
+                    <button class="upload-btn" id="confirmAddMultiplier">添加</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const csvFileInput1 = document.getElementById('csvFile1');
+            const csvFileInput2 = document.getElementById('csvFile2');
+            const uploadBtn1 = document.getElementById('uploadBtn1');
+            const uploadBtn2 = document.getElementById('uploadBtn2');
+            const uploadStatus = document.getElementById('uploadStatus');
+            const tableContainer = document.getElementById('tableContainer');
+            const tableBody = document.getElementById('tableBody');
+            const tableSummary = document.getElementById('tableSummary');
+            const filterSection = document.getElementById('filterSection');
+            const contractFilter = document.getElementById('contractFilter');
+
+            // 存储全局数据
+            let allContracts = []; // 存储所有合约明细
+            let baseContractsSet = new Set(); // 存储基础合约用于筛选
+            let directionSortState = 'none'; // 'none', 'buy', 'sell'
+            let ratioSortState = 'none'; // 'none', 'asc', 'desc'
+            let realTimeData = {}; // 存储实时持仓数据
+            let realTimeFileUploaded = false; // 标记实时持仓文件是否已上传
+            let sensitivityFileUploaded = false; // 标记持仓敏感度文件是否已上传
+            let profitChart = null; // Chart.js 实例
+
+            // 默认合约乘数配置
+            const defaultContractMultiplierData = {
+                "IO": 100,
+                "MO": 100,
+                "HO": 100,
+                "CU": 5,
+                "AU": 1000,
+                "AL": 5,
+                "ZN": 5,
+                "RB": 10,
+                "RU": 10,
+                "SP": 10,
+                "SC": 1000,
+                "M": 10,
+                "C": 10,
+                "I": 100,
+                "PG": 20,
+                "L": 5,
+                "V": 5,
+                "PP": 5,
+                "P": 10,
+                "A": 10,
+                "B": 10,
+                "Y": 10,
+                "SR": 10,
+                "CF": 5,
+                "TA": 5,
+                "MA": 10,
+                "RM": 10,
+                "OI": 10,
+                "PK": 5,
+                "SA": 20,
+                "CJ": 5,
+                "FG": 20,
+                "510050": 10000,
+                "510300": 10000,
+                "510500": 10000,
+                "588000": 10000,
+                "159919": 10000,
+                "159922": 10000,
+                "159915": 10000,
+                "159901": 10000
+            };
+
+            // 合约乘数配置 - 从 localStorage 加载或使用默认值
+            let contractMultiplierData = loadContractMultiplierData();
+
+            // 从文件名中提取日期
+            function extractDateFromFileName(fileName) {
+                // 尝试匹配常见的日期格式：yyyy.mm.dd, yyyy-mm-dd, yyyymmdd, yyyy_mm_dd
+                const patterns = [
+                    /(\d{4})[.-](\d{2})[.-](\d{2})/,  // yyyy-mm-dd 或 yyyy.mm.dd
+                    /(\d{4})_(\d{2})_(\d{2})/,            // yyyy_mm_dd
+                    /(\d{4})(\d{2})(\d{2})/             // yyyymmdd
+                ];
+
+                for (const pattern of patterns) {
+                    const match = fileName.match(pattern);
+                    if (match) {
+                        return `${match[1]}.${match[2]}.${match[3]}`;
+                    }
+                }
+
+                return null;
+            }
+
+            // 从 localStorage 加载合约乘数数据
+            function loadContractMultiplierData() {
+                try {
+                    const saved = localStorage.getItem('contractMultiplierData');
+                    if (saved) {
+                        const parsed = JSON.parse(saved);
+                        // 合并默认值和保存的值
+                        return { ...defaultContractMultiplierData, ...parsed };
+                    }
+                } catch (error) {
+                    console.error('加载合约乘数数据失败:', error);
+                }
+                return { ...defaultContractMultiplierData };
+            }
+
+            // 保存合约乘数数据到 localStorage
+            function saveContractMultiplierData() {
+                try {
+                    localStorage.setItem('contractMultiplierData', JSON.stringify(contractMultiplierData));
+                    } catch (error) {
+                    console.error('保存合约乘数数据失败:', error);
+                }
+            }
+
+            // 点击实时持仓上传按钮
+            uploadBtn1.addEventListener('click', function() {
+                csvFileInput1.click();
+            });
+
+            // 点击持仓敏感度上传按钮
+            uploadBtn2.addEventListener('click', function() {
+                csvFileInput2.click();
+            });
+
+            // 实时持仓文件选择
+            csvFileInput1.addEventListener('change', function(e) {
+                if (e.target.files.length > 0) {
+                    const file = e.target.files[0];
+                    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
+                        alert('请选择CSV格式的文件');
+                        return;
+                    }
+                    readRealTimeCSV(file);
+                }
+            });
+
+            // 持仓敏感度文件选择
+            csvFileInput2.addEventListener('change', function(e) {
+                if (e.target.files.length > 0) {
+                    const file = e.target.files[0];
+                    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
+                        alert('请选择CSV格式的文件');
+                        return;
+                    }
+                    parseSensitivityCSV(file);
+                }
+            });
+
+            // 打开添加合约乘数弹窗（浮动按钮）
+            document.getElementById('floatingMultiplierBtn').addEventListener('click', function() {
+                document.getElementById('multiplierPopup').style.display = 'flex';
+                document.getElementById('popupOptionPrefix').value = '';
+                document.getElementById('popupContractMultiplier').value = '';
+                document.getElementById('popupOptionPrefix').focus();
+            });
+
+            // 鼠标靠近右侧边缘时显示浮动按钮
+            document.addEventListener('mousemove', function(e) {
+                const floatingBtn = document.getElementById('floatingMultiplierBtn');
+                if (e.clientX >= window.innerWidth - 50) {
+                    floatingBtn.classList.add('visible');
+                } else {
+                    floatingBtn.classList.remove('visible');
+                }
+            });
+
+            // 取消添加
+            document.getElementById('cancelAddMultiplier').addEventListener('click', function() {
+                document.getElementById('multiplierPopup').style.display = 'none';
+            });
+
+            // 确认添加合约乘数
+            document.getElementById('confirmAddMultiplier').addEventListener('click', function() {
+                const prefix = document.getElementById('popupOptionPrefix').value.trim().toUpperCase();
+                const multiplier = parseInt(document.getElementById('popupContractMultiplier').value);
+
+                if (!prefix) {
+                    alert('请输入期权前缀');
+                    return;
+                }
+
+                if (isNaN(multiplier) || multiplier <= 0) {
+                    alert('请输入有效的合约乘数');
+                    return;
+                }
+
+                // 添加到配置中
+                contractMultiplierData[prefix] = multiplier;
+                // 保存到 localStorage
+                saveContractMultiplierData();
+
+                // 关闭弹窗
+                document.getElementById('multiplierPopup').style.display = 'none';
+
+                alert(`成功添加: ${prefix} = ${multiplier}`);
+
+                // 如果当前已选中基础合约，重新显示乘数信息
+                const currentFilter = contractFilter.value;
+                if (currentFilter) {
+                    displayContractMultipliers(currentFilter);
+                }
+            });
+
+            // 点击遮罩层关闭弹窗
+            document.getElementById('multiplierPopup').addEventListener('click', function(e) {
+                if (e.target === this) {
+                    this.style.display = 'none';
+                }
+            });
+
+            // 排序功能
+            document.querySelector('[data-sort="direction"]').addEventListener('click', function() {
+                handleDirectionSort();
+            });
+
+            document.querySelector('[data-sort="ratio"]').addEventListener('click', function() {
+                handleRatioSort();
+            });
+
+            // 截图按钮功能
+            document.getElementById('screenshotBtn').addEventListener('click', async function() {
+                try {
+                    const btn = document.getElementById('screenshotBtn');
+                    btn.disabled = true;
+                    btn.textContent = '截图中...';
+
+                    // 等待图表完全渲染
+                    await new Promise(resolve => setTimeout(resolve, 100));
+
+                    // 获取原图表canvas的图像数据
+                    const originalCanvas = document.getElementById('profitChart');
+                    const chartImageSrc = originalCanvas.toDataURL('image/png');
+
+                    // 创建一个临时容器，包含图表和表格
+                    const tempContainer = document.createElement('div');
+                    tempContainer.style.position = 'absolute';
+                    tempContainer.style.top = '-9999px';
+                    tempContainer.style.left = '-9999px';
+                    tempContainer.style.backgroundColor = '#0a0e14';
+                    tempContainer.style.padding = '20px';
+                    tempContainer.style.width = '1400px';
+                    tempContainer.style.maxWidth = '1400px';
+
+                    // 创建新的容器结构
+                    const chartSectionWrapper = document.createElement('div');
+                    chartSectionWrapper.style.backgroundColor = '#0c111a';
+                    chartSectionWrapper.style.borderRadius = '8px';
+                    chartSectionWrapper.style.padding = '20px';
+                    chartSectionWrapper.style.marginBottom = '20px';
+                    chartSectionWrapper.style.border = '1px solid #2a2f3a';
+                    chartSectionWrapper.style.minHeight = '300px';
+
+                    // 克隆图表标题
+                    const originalChartSection = document.getElementById('chartSection');
+                    const chartHeader = originalChartSection.querySelector('.chart-header').cloneNode(true);
+                    chartSectionWrapper.appendChild(chartHeader);
+
+                    // 创建图表容器，使用img标签显示图像
+                    const chartImg = document.createElement('img');
+                    chartImg.src = chartImageSrc;
+                    chartImg.style.width = '100%';
+                    chartImg.style.height = '256px';
+                    chartImg.style.objectFit = 'contain';
+                    chartImg.style.objectPosition = 'center';
+                    chartImg.style.display = 'block';
+                    chartSectionWrapper.appendChild(chartImg);
+
+                    // 克隆表格
+                    const tableWrapper = document.getElementById('tableContainer').cloneNode(true);
+                    tableWrapper.style.display = 'block';
+
+                    tempContainer.appendChild(chartSectionWrapper);
+                    tempContainer.appendChild(tableWrapper);
+                    document.body.appendChild(tempContainer);
+
+                    // 等待DOM更新和图片加载
+                    await new Promise(resolve => setTimeout(resolve, 200));
+
+                    // 生成截图，使用4倍清晰度
+                    const canvas = await html2canvas(tempContainer, {
+                        backgroundColor: '#0a0e14',
+                        scale: 4, // 4倍清晰度
+                        useCORS: true,
+                        logging: false,
+                        allowTaint: true
+                    });
+
+                    // 移除临时容器
+                    document.body.removeChild(tempContainer);
+
+                    // 将canvas转换为图片并复制到剪贴板
+                    canvas.toBlob(async function(blob) {
+                        try {
+                            await navigator.clipboard.write([
+                                new ClipboardItem({ 'image/png': blob })
+                            ]);
+                            alert('截图已复制到剪贴板');
+                        } catch (err) {
+                            console.error('复制失败:', err);
+                            alert('复制失败，请重试');
+                        }
+                    });
+                } catch (err) {
+                    console.error('截图失败:', err);
+                    alert('截图失败，请重试');
+                } finally {
+                    const btn = document.getElementById('screenshotBtn');
+                    btn.disabled = false;
+                    btn.textContent = '截图';
+                }
+            });
+
+            function handleDirectionSort() {
+                const sortIndicator = document.getElementById('sortIndicator');
+                const ratioSortIndicator = document.getElementById('ratioSortIndicator');
+
+                // 切换买卖排序状态
+                if (directionSortState === 'none') {
+                    directionSortState = 'buy';
+                    sortIndicator.textContent = '↑买';
+                } else if (directionSortState === 'buy') {
+                    directionSortState = 'sell';
+                    sortIndicator.textContent = '↓卖';
+                } else {
+                    directionSortState = 'none';
+                    sortIndicator.textContent = '';
+                }
+
+                // 重置比例排序状态
+                ratioSortState = 'none';
+                ratioSortIndicator.textContent = '';
+
+                renderTable(contractFilter.value);
+            }
+
+            function handleRatioSort() {
+                const sortIndicator = document.getElementById('sortIndicator');
+                const ratioSortIndicator = document.getElementById('ratioSortIndicator');
+
+                // 切换比例排序状态
+                if (ratioSortState === 'none') {
+                    ratioSortState = 'asc';
+                    ratioSortIndicator.textContent = '↑';
+                } else if (ratioSortState === 'asc') {
+                    ratioSortState = 'desc';
+                    ratioSortIndicator.textContent = '↓';
+                } else {
+                    ratioSortState = 'none';
+                    ratioSortIndicator.textContent = '';
+                }
+
+                // 重置买卖排序状态
+                directionSortState = 'none';
+                sortIndicator.textContent = '';
+
+                renderTable(contractFilter.value);
+            }
+
+            // 定义合约代码提取函数
+            function extractBaseContract(contractCode) {
+                // 匹配带-C-或-P-的模式：MO2601-C-8000 -> MO2601, MO2601-P-8000 -> MO2601
+                const dashCPattern = /(.+?)-[CP]-/.exec(contractCode);
+                if (dashCPattern) {
+                    return dashCPattern[1];
+                }
+
+                // 匹配C或P后跟数字的模式：br2602C12400 -> br2602, CF603C15600 -> CF603
+                const cpPattern = /^(.+?)C\d+$|^(.+?)P\d+$/.exec(contractCode);
+                if (cpPattern) {
+                    return cpPattern[1] || cpPattern[2];
+                }
+
+                // 如果没有匹配，返回原始代码
+                return contractCode;
+            }
+
+            // 从合约代码提取数字用于排序
+            function extractContractNumber(contractCode) {
+                const match = contractCode.match(/\d+/);
+                return match ? parseInt(match[0]) : 0;
+            }
+
+            // 读取实时持仓CSV文件
+            function readRealTimeCSV(file) {
+                const reader = new FileReader();
+
+                reader.onload = function(e) {
+                    let csvData = e.target.result;
+                    const rows = csvData.split('\n');
+
+                    // 提取表头
+                    const headers = rows[0].split(',').map(header => header.trim());
+
+                    // 创建列索引映射
+                    const columnIndex = {};
+                    headers.forEach((header, index) => {
+                        columnIndex[header.trim()] = index;
+                    });
+
+                    // 检查必要的列是否存在
+                    const requiredColumns = ['合约代码', '最新价', '开仓均价', '比例'];
+                    const missingColumns = requiredColumns.filter(col => !headers.map(h => h.trim()).includes(col));
+
+                    if (missingColumns.length > 0) {
+                        alert(`实时持仓CSV文件缺少必要的列: ${missingColumns.join(', ')}`);
+                        return;
+                    }
+
+                    // 清空实时数据
+                    realTimeData = {};
+
+                    // 处理每一行数据
+                    for (let i = 1; i < rows.length; i++) {
+                        if (rows[i].trim() === '') continue;
+
+                        const cells = rows[i].split(',');
+                        if (cells.length < headers.length) continue;
+
+                        const contractCode = cells[columnIndex['合约代码']]?.trim() || '';
+                        const latestPrice = parseFloat(cells[columnIndex['最新价']]?.trim() || '0') || 0;
+                        const avgPrice = parseFloat(cells[columnIndex['开仓均价']]?.trim() || '0') || 0;
+                        const ratio = parseFloat(cells[columnIndex['比例']]?.trim() || '0') || 0;
+
+                        // 存储到realTimeData
+                        realTimeData[contractCode] = {
+                            latestPrice: latestPrice,
+                            avgPrice: avgPrice,
+                            ratio: ratio
+                        };
+                    }
+
+                    // 更新上传状态
+                    realTimeFileUploaded = true;
+                    document.getElementById('status1').innerHTML = '实时持仓: <span class="success">已上传 (' + file.name + ')</span>';
+
+                    // 提取并显示日期
+                    const dateStr = extractDateFromFileName(file.name);
+                    if (dateStr) {
+                        document.getElementById('dateDisplay').textContent = dateStr;
+                    }
+
+                    // 检查是否两个文件都已上传
+                    checkAndGenerateTable();
+                };
+
+                reader.onerror = function() {
+                    alert('读取实时持仓文件时出错，请重试');
+                };
+
+                // 根据文件名判断使用哪种编码
+                const encoding = file.name.includes('sample_data') ? 'UTF-8' : 'GBK';
+                reader.readAsText(file, encoding);
+            }
+
+            // 检查两个文件是否都已上传，如果是则生成表格
+            function checkAndGenerateTable() {
+                if (realTimeFileUploaded && sensitivityFileUploaded) {
+                    parseSensitivityCSV(null);
+                }
+            }
+
+            // 解析持仓敏感度CSV文件
+            function parseSensitivityCSV(file) {
+                // 如果file为null，说明是从checkAndGenerateTable调用的，需要从已缓存的文件中读取
+                if (!file && csvFileInput2.files.length > 0) {
+                    file = csvFileInput2.files[0];
+                }
+
+                if (!file) {
+                    return;
+                }
+
+                const reader = new FileReader();
+
+                reader.onload = function(e) {
+                    let csvData = e.target.result;
+                    const rows = csvData.split('\n');
+
+                    // 提取表头
+                    const headers = rows[0].split(',').map(header => header.trim());
+
+                    // 定义需要的列
+                    const requiredColumns = ['合约代码', '买卖', '总持仓', '浮动盈亏', '期权市值', '占用保证金', '$Delta', 'Delta', 'Gamma'];
+
+                    // 检查必要的列是否存在
+                    const missingColumns = requiredColumns.filter(col => !headers.map(h => h.trim()).includes(col));
+
+                    if (missingColumns.length > 0) {
+                        alert(`持仓敏感度CSV文件缺少必要的列: ${missingColumns.join(', ')}`);
+                        return;
+                    }
+
+                    // 创建列索引映射
+                    const columnIndex = {};
+                    headers.forEach((header, index) => {
+                        columnIndex[header.trim()] = index;
+                    });
+
+                    // 清空数据
+                    allContracts = [];
+                    baseContractsSet.clear();
+
+                    // 清空筛选下拉列表
+                    contractFilter.innerHTML = '<option value="">全部合约</option>';
+
+                    // 处理每一行数据
+                    for (let i = 1; i < rows.length; i++) {
+                        if (rows[i].trim() === '') continue;
+
+                        const cells = rows[i].split(',');
+                        if (cells.length < headers.length) continue;
+
+                        // 提取各列数据
+                        const contractCode = cells[columnIndex['合约代码']]?.trim() || '';
+                        const direction = cells[columnIndex['买卖']]?.trim() || '';
+                        const totalPosition = parseInt(cells[columnIndex['总持仓']]?.trim() || '0') || 0;
+                        const floatingPnl = parseFloat(cells[columnIndex['浮动盈亏']]?.trim() || '0') || 0;
+                        const optionValue = parseFloat(cells[columnIndex['期权市值']]?.trim() || '0') || 0;
+                        const usedMargin = parseFloat(cells[columnIndex['占用保证金']]?.trim() || '0') || 0;
+                        const dollarDelta = parseFloat(cells[columnIndex['$Delta']]?.trim() || '0') || 0;
+                        const delta = parseFloat(cells[columnIndex['Delta']]?.trim() || '0') || 0;
+                        const gamma = parseFloat(cells[columnIndex['Gamma']]?.trim() || '0') || 0;
+
+                        // 从实时持仓数据中获取最新价、开仓均价和比例
+                        let latestPrice = 0;
+                        let avgPrice = 0;
+                        let ratio = 0;
+                        if (realTimeData[contractCode]) {
+                            latestPrice = realTimeData[contractCode].latestPrice;
+                            avgPrice = realTimeData[contractCode].avgPrice;
+                            ratio = realTimeData[contractCode].ratio;
+                        }
+
+                        // 提取基础合约代码
+                        const baseContract = extractBaseContract(contractCode);
+
+                        // 存储到allContracts
+                        allContracts.push({
+                            code: contractCode,
+                            baseContract: baseContract,
+                            direction: direction,
+                            position: totalPosition,
+                            latestPrice: latestPrice,
+                            avgPrice: avgPrice,
+                            floatingPnl: floatingPnl,
+                            ratio: ratio,
+                            optionValue: optionValue,
+                            margin: usedMargin,
+                            dollarDelta: dollarDelta,
+                            delta: delta,
+                            gamma: gamma
+                        });
+
+                        // 收集基础合约用于筛选
+                        baseContractsSet.add(baseContract);
+                    }
+
+                    // 更新上传状态
+                    sensitivityFileUploaded = true;
+                    document.getElementById('status2').innerHTML = '持仓敏感度: <span class="success">已上传 (' + file.name + ')</span>';
+
+                    // 填充筛选下拉列表
+                    const baseContracts = Array.from(baseContractsSet).sort();
+                    baseContracts.forEach(contract => {
+                        const option = document.createElement('option');
+                        option.value = contract;
+                        option.textContent = contract;
+                        contractFilter.appendChild(option);
+                    });
+
+                    // 显示筛选区域
+                    filterSection.style.display = 'flex';
+
+                    // 重置排序状态
+                    directionSortState = 'none';
+                    ratioSortState = 'none';
+                    document.getElementById('sortIndicator').textContent = '';
+                    document.getElementById('ratioSortIndicator').textContent = '';
+
+                    // 使用renderTable函数渲染表格
+                    renderTable('');
+                };
+
+                reader.onerror = function() {
+                    alert('读取持仓敏感度文件时出错，请重试');
+                };
+
+                // 根据文件名判断使用哪种编码
+                const encoding = file.name.includes('sample_data') ? 'UTF-8' : 'GBK';
+                reader.readAsText(file, encoding);
+            }
+
+            // 筛选基础合约
+            contractFilter.addEventListener('change', function() {
+                const selectedContract = contractFilter.value;
+                renderTable(selectedContract);
+
+                // 如果选中了特定合约，显示合约乘数和截图按钮
+                if (selectedContract) {
+                    displayContractMultipliers(selectedContract);
+                    document.getElementById('screenshotBtn').style.display = 'inline-block';
+                } else {
+                    // 选择全部合约时隐藏截图按钮
+                    document.getElementById('screenshotBtn').style.display = 'none';
+                }
+            });
+
+            // 渲染表格函数
+            function renderTable(filterContract = '') {
+                // 清空表格
+                tableBody.innerHTML = '';
+
+                // 计算汇总数据
+                let totalFloatingPnl = 0;
+                let totalOptionValue = 0;
+                let totalMargin = 0;
+                let totalDollarDelta = 0;
+                let totalDelta = 0;
+                let totalGamma = 0;
+
+                // 根据筛选条件过滤数据
+                let filteredContracts = allContracts.filter(contract => {
+                    return !filterContract || contract.baseContract === filterContract;
+                });
+
+                // 根据排序状态排序
+                let sortedContracts = [...filteredContracts];
+                if (directionSortState !== 'none') {
+                    sortedContracts.sort((a, b) => {
+                        // 先按买卖方向排序
+                        const directionA = a.direction === '买' ? 0 : 1;
+                        const directionB = b.direction === '买' ? 0 : 1;
+
+                        if (directionSortState === 'buy') {
+                            if (directionA !== directionB) return directionA - directionB;
+                        } else if (directionSortState === 'sell') {
+                            if (directionA !== directionB) return directionB - directionA;
+                        }
+
+                        // 相同方向时，按合约代码中的数字排序
+                        const numA = extractContractNumber(a.code);
+                        const numB = extractContractNumber(b.code);
+                        return numA - numB;
+                    });
+                } else if (ratioSortState !== 'none') {
+                    sortedContracts.sort((a, b) => {
+                        // 按比例排序
+                        if (ratioSortState === 'asc') {
+                            return a.ratio - b.ratio;
+                        } else {
+                            return b.ratio - a.ratio;
+                        }
+                    });
+                }
+
+                // 生成表格行
+                sortedContracts.forEach(contract => {
+                    // 添加到汇总
+                    totalFloatingPnl += contract.floatingPnl;
+                    totalOptionValue += contract.optionValue;
+                    totalMargin += contract.margin;
+                    totalDollarDelta += contract.dollarDelta;
+                    totalDelta += contract.delta;
+                    totalGamma += contract.gamma;
+
+                    const detailRow = document.createElement('tr');
+
+                    const floatingPnlClass = contract.floatingPnl >= 0 ? 'positive' : 'negative';
+                    const optionValueClass = contract.optionValue >= 0 ? 'positive' : 'negative';
+                    const dollarDeltaClass = contract.dollarDelta >= 0 ? 'positive' : 'negative';
+                    const deltaClass = contract.delta >= 0 ? 'positive' : 'negative';
+                    const gammaClass = contract.gamma >= 0 ? 'positive' : 'negative';
+                    const directionClass = contract.direction === '买' ? 'buy' : 'sell';
+                    const ratioClass = contract.ratio >= 0 ? 'positive' : 'negative';
+
+                    const formatNumber = (num) => {
+                        if (isNaN(num)) return '0';
+                        return num.toLocaleString('zh-CN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                        });
+                    };
+
+                    const formatGreek = (num) => {
+                        if (isNaN(num)) return '0';
+                        return num.toLocaleString('zh-CN', {
+                            minimumFractionDigits: 4,
+                            maximumFractionDigits: 4
+                        });
+                    };
+
+                    detailRow.innerHTML = `
+                        <td class="contract-code">${contract.code}</td>
+                        <td class="${directionClass}">${contract.direction}</td>
+                        <td>${contract.position}</td>
+                        <td>${formatNumber(contract.latestPrice)}</td>
+                        <td>${formatNumber(contract.avgPrice)}</td>
+                        <td class="${floatingPnlClass}">${formatNumber(contract.floatingPnl)}</td>
+                        <td class="${ratioClass}">${contract.ratio.toFixed(2)}%</td>
+                        <td class="${optionValueClass}">${formatNumber(contract.optionValue)}</td>
+                        <td>${formatNumber(contract.margin)}</td>
+                        <td class="${dollarDeltaClass}">${formatNumber(contract.dollarDelta)}</td>
+                        <td class="${deltaClass}">${formatGreek(contract.delta)}</td>
+                        <td class="${gammaClass}">${formatGreek(contract.gamma)}</td>
+                    `;
+                    tableBody.appendChild(detailRow);
+                });
+
+                // 更新汇总信息并显示表格
+                const totalProfitClass = totalFloatingPnl >= 0 ? 'total-positive' : 'total-negative';
+
+                tableSummary.innerHTML = `
+                    <div>
+                        <span>浮动盈亏: </span>
+                        <span class="total-profit ${totalProfitClass}">${totalFloatingPnl.toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    </div>
+                    <div>
+                        <span>期权市值: </span>
+                        <span>${totalOptionValue.toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    </div>
+                    <div>
+                        <span>占用保证金: </span>
+                        <span>${totalMargin.toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    </div>
+                    <div>
+                        <span>$Delta: </span>
+                        <span>${totalDollarDelta.toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                    </div>
+                    <div>
+                        <span>Delta: </span>
+                        <span>${totalDelta.toLocaleString('zh-CN', {minimumFractionDigits: 4, maximumFractionDigits: 4})}</span>
+                    </div>
+                    <div>
+                        <span>Gamma: </span>
+                        <span>${totalGamma.toLocaleString('zh-CN', {minimumFractionDigits: 4, maximumFractionDigits: 4})}</span>
+                    </div>
+                `;
+
+                // 显示表格
+                tableContainer.style.display = 'block';
+
+                // 只在选中特定基础合约时生成图表
+                if (filterContract) {
+                    generateProfitChart(filterContract);
+                } else {
+                    // 隐藏图表区域
+                    document.getElementById('chartSection').style.display = 'none';
+                    if (profitChart) {
+                        profitChart.destroy();
+                        profitChart = null;
+                    }
+                }
+            }
+
+            // 期权到期盈亏计算
+            function calculateOptionProfit(contractType, direction, position, strikePrice, openPrice, currentPrice, optionPrefix) {
+                // 使用开仓均价作为期权权利金，计算到期时的理论盈亏
+                // 需要乘以合约乘数来计算实际盈亏金额
+
+                // 获取合约乘数
+                let multiplier = 1;
+                if (optionPrefix && contractMultiplierData[optionPrefix]) {
+                    multiplier = contractMultiplierData[optionPrefix];
+                }
+
+                let profit = 0;
+
+                if (contractType === 'call' || contractType === 'Call') {
+                    // 看涨期权
+                    const intrinsicValue = Math.max(0, currentPrice - strikePrice); // 内在价值（点数）
+                    if (direction === '买') {
+                        // 买看涨：到期盈亏 = (内在价值 - 权利金) × 持仓量 × 合约乘数
+                        // 内在价值和权利金都是点数，乘以合约乘数后得到元
+                        profit = (intrinsicValue - openPrice) * position * multiplier;
+                    } else {
+                        // 卖看涨：到期盈亏 = (权利金 - 内在价值) × 持仓量 × 合约乘数
+                        profit = (openPrice - intrinsicValue) * position * multiplier;
+                    }
+                } else if (contractType === 'put' || contractType === 'Put') {
+                    // 看跌期权
+                    const intrinsicValue = Math.max(0, strikePrice - currentPrice); // 内在价值（点数）
+                    if (direction === '买') {
+                        // 买看跌：到期盈亏 = (内在价值 - 权利金) × 持仓量 × 合约乘数
+                        profit = (intrinsicValue - openPrice) * position * multiplier;
+                    } else {
+                        // 卖看跌：到期盈亏 = (权利金 - 内在价值) × 持仓量 × 合约乘数
+                        profit = (openPrice - intrinsicValue) * position * multiplier;
+                    }
+                }
+
+                return profit;
+            }
+
+            // 提取行权价
+            function extractStrikePrice(contractCode) {
+                // 匹配 MO2601-C-8000 -> 8000
+                const dashPattern = /-[CP]-(\d+)/.exec(contractCode);
+                if (dashPattern) return parseFloat(dashPattern[1]);
+
+                // 匹配 br2602C12400 -> 12400
+                const cpPattern = /[CP](\d+)$/.exec(contractCode);
+                if (cpPattern) return parseFloat(cpPattern[1]);
+
+                return null;
+            }
+
+            // 判断期权类型
+            function getOptionType(contractCode) {
+                if (contractCode.includes('-C-') || contractCode.includes('Call')) {
+                    return 'call';
+                }
+                if (contractCode.includes('-P-') || contractCode.includes('Put')) {
+                    return 'put';
+                }
+                if (/[CP]\d+$/.test(contractCode)) {
+                    const match = contractCode.match(/[CP]/)[0].toUpperCase();
+                    const result = match === 'C' ? 'call' : 'put';
+                    return result;
+                }
+                return null;
+            }
+
+            // 生成盈亏图
+            function generateProfitChart(filterContract) {
+                // 根据筛选条件过滤合约
+                const filteredContracts = allContracts.filter(contract => {
+                    return contract.baseContract === filterContract;
+                });
+
+                if (filteredContracts.length === 0) return;
+
+                // 显示图表区域
+                document.getElementById('chartSection').style.display = 'block';
+
+                // 计算标的价格范围（仅使用筛选出的合约）
+                let latestPrices = [];
+                let strikePrices = [];
+
+                filteredContracts.forEach(contract => {
+                    if (contract.latestPrice > 0) {
+                        latestPrices.push(contract.latestPrice);
+                    }
+                    const strikePrice = extractStrikePrice(contract.code);
+                    if (strikePrice) {
+                        strikePrices.push(strikePrice);
+                    }
+                });
+
+                // 确定价格范围：最小行权价-10%，最大行权价+10%
+                let minPrice, maxPrice;
+                if (strikePrices.length > 0) {
+                    minPrice = Math.min(...strikePrices) * 0.9;
+                    maxPrice = Math.max(...strikePrices) * 1.1;
+                } else {
+                    return;
+                }
+
+                // 直接调用内部绘制函数，传入合约列表和价格范围
+                drawProfitChart(filteredContracts, minPrice, maxPrice);
+            }
+
+            // 绘制盈亏图（内部函数）
+            function drawProfitChart(contracts, minPrice, maxPrice) {
+                // 数组法：使用数组存储每个价格点的盈亏值
+                const steps = 200;
+                const pricePoints = [];
+                const profitPoints = [];
+
+                // 提取所有行权价，生成关键价格点（仅使用筛选出的合约）
+                const strikePrices = [];
+                contracts.forEach(contract => {
+                    const strike = extractStrikePrice(contract.code);
+                    if (strike && !strikePrices.includes(strike)) {
+                        strikePrices.push(strike);
+                    }
+                });
+
+                // 包含最小价、最大价和所有行权价，排序
+                const criticalPrices = [minPrice, maxPrice, ...strikePrices].sort((a, b) => a - b);
+
+                // 为每个关键价格段生成足够密集的价格点
+                for (let i = 0; i < criticalPrices.length - 1; i++) {
+                    const segmentStart = criticalPrices[i];
+                    const segmentEnd = criticalPrices[i + 1];
+                    const segmentSteps = Math.max(5, Math.floor(steps / (criticalPrices.length - 1)));
+
+                    for (let j = 0; j < segmentSteps; j++) {
+                        const price = segmentStart + (segmentEnd - segmentStart) * (j / segmentSteps);
+                        pricePoints.push(price.toFixed(2));
+
+                        // 计算该价格点的总盈亏（仅使用筛选出的合约）
+                        let totalProfit = 0;
+                        contracts.forEach(contract => {
+                            const optionType = getOptionType(contract.code);
+                            const strikePrice = extractStrikePrice(contract.code);
+                            const optionPrefix = extractOptionPrefix(contract.code);
+
+                            if (optionType && strikePrice) {
+                                // 期权盈亏计算
+                                // 注意：开仓价(avgPrice)本身就是点数，不需要换算
+                                const optionProfit = calculateOptionProfit(
+                                    optionType,
+                                    contract.direction,
+                                    contract.position,
+                                    strikePrice,
+                                    contract.avgPrice,  // 直接使用开仓均价（点数）
+                                    price,
+                                    optionPrefix
+                                );
+                                totalProfit += optionProfit;
+                            } else {
+                                // 期货盈亏计算
+                                const multiplier = optionPrefix && contractMultiplierData[optionPrefix] ? contractMultiplierData[optionPrefix] : 1;
+                                totalProfit += (price - contract.avgPrice) * contract.position * multiplier;
+                            }
+                        });
+
+                        profitPoints.push(totalProfit);
+                    }
+                }
+
+                // 确保最后一个点包含
+                const lastPrice = maxPrice;
+                pricePoints.push(lastPrice.toFixed(2));
+                let lastProfit = 0;
+                contracts.forEach(contract => {
+                    const optionType = getOptionType(contract.code);
+                    const strikePrice = extractStrikePrice(contract.code);
+                    const optionPrefix = extractOptionPrefix(contract.code);
+
+                    if (optionType && strikePrice) {
+                        // 期权盈亏计算
+                        const optionProfit = calculateOptionProfit(
+                            optionType,
+                            contract.direction,
+                            contract.position,
+                            strikePrice,
+                            contract.avgPrice,  // 直接使用开仓均价（点数）
+                            lastPrice,
+                            optionPrefix
+                        );
+                        lastProfit += optionProfit;
+                    } else {
+                        const multiplier = optionPrefix && contractMultiplierData[optionPrefix] ? contractMultiplierData[optionPrefix] : 1;
+                        lastProfit += (lastPrice - contract.avgPrice) * contract.position * multiplier;
+                    }
+                });
+                profitPoints.push(lastProfit);
+
+                // 使用 Chart.js 绘制
+                updateChartWithChartJS(pricePoints, profitPoints);
+            }
+
+            // 使用 Chart.js 绘制图表
+            function updateChartWithChartJS(pricePoints, profitPoints) {
+                // 销毁旧图表
+                if (profitChart) {
+                    profitChart.destroy();
+                }
+
+                const ctx = document.getElementById('profitChart').getContext('2d');
+
+                // 找到零线的Y位置
+                const maxProfit = Math.max(...profitPoints);
+                const minProfit = Math.min(...profitPoints);
+
+                // 使用自定义插件绘制彩色填充区域
+                const coloredFillPlugin = {
+                    id: 'coloredFill',
+                    beforeDraw: (chart) => {
+                        const {ctx, chartArea, scales} = chart;
+                        if (!chartArea) return;
+
+                        const yScale = scales.y;
+                        const xScale = scales.x;
+
+                        // 计算零线在画布上的Y坐标
+                        const zeroY = yScale.getPixelForValue(0);
+
+                        // 绘制填充区域
+                        ctx.save();
+                        ctx.beginPath();
+
+                        // 绘制曲线
+                        const data = chart.data.datasets[0].data;
+                        const labels = chart.data.labels;
+
+                        // 从曲线开始
+                        ctx.moveTo(xScale.getPixelForValue(0), yScale.getPixelForValue(data[0]));
+
+                        for (let i = 1; i < data.length; i++) {
+                            const x = xScale.getPixelForValue(i);
+                            const y = yScale.getPixelForValue(data[i]);
+                            ctx.lineTo(x, y);
+                        }
+
+                        // 绘制到零线
+                        const lastX = xScale.getPixelForValue(data.length - 1);
+                        const firstX = xScale.getPixelForValue(0);
+                        ctx.lineTo(lastX, zeroY);
+                        ctx.lineTo(firstX, zeroY);
+                        ctx.closePath();
+
+                        // 计算零线在渐变中的位置（使用像素坐标）
+                        const zeroRatio = (chartArea.bottom - zeroY) / (chartArea.bottom - chartArea.top);
+
+                        // 使用渐变填充
+                        const gradient = ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+
+                        if (minProfit >= 0) {
+                            // 全部盈利
+                            gradient.addColorStop(0, 'rgba(244, 67, 54, 0.2)');
+                            gradient.addColorStop(1, 'rgba(244, 67, 54, 0.2)');
+                        } else if (maxProfit <= 0) {
+                            // 全部亏损
+                            gradient.addColorStop(0, 'rgba(76, 175, 80, 0.2)');
+                            gradient.addColorStop(1, 'rgba(76, 175, 80, 0.2)');
+                        } else {
+                            // 盈亏都有：从底部（亏损）到零线是绿色，从零线到顶部（盈利）是红色
+                            // 使用 clamp 确保 zeroRatio 在 0-1 范围内
+                            const clampedRatio = Math.max(0, Math.min(1, zeroRatio));
+                            gradient.addColorStop(0, 'rgba(76, 175, 80, 0.2)');
+                            gradient.addColorStop(clampedRatio, 'rgba(76, 175, 80, 0.2)');
+                            gradient.addColorStop(clampedRatio, 'rgba(244, 67, 54, 0.2)');
+                            gradient.addColorStop(1, 'rgba(244, 67, 54, 0.2)');
+                        }
+
+                        ctx.fillStyle = gradient;
+                        ctx.fill();
+                        ctx.restore();
+                    }
+                };
+
+                profitChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: pricePoints,
+                        datasets: [{
+                            label: '到期盈亏',
+                            data: profitPoints,
+                            borderColor: '#64b5f6',
+                            backgroundColor: 'transparent',
+                            fill: false,
+                            tension: 0.1,
+                            pointRadius: 0,
+                            borderWidth: 2
+                        }]
+                    },
+                    plugins: [coloredFillPlugin],
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                mode: 'index',
+                                intersect: false,
+                                backgroundColor: 'rgba(12, 17, 26, 0.95)',
+                                titleColor: '#c5cdd9',
+                                bodyColor: '#e6e6e6',
+                                borderColor: '#2a2f3a',
+                                borderWidth: 1,
+                                callbacks: {
+                                    label: function(context) {
+                                        const profit = context.parsed.y;
+                                        const formattedProfit = profit.toLocaleString('zh-CN', {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2
+                                        });
+                                        const color = profit >= 0 ? '#f44336' : '#4caf50';
+                                        return `盈亏: ${formattedProfit}`;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: '标的价格',
+                                    color: '#8c99a6',
+                                    font: {
+                                        size: 14
+                                    }
+                                },
+                                grid: {
+                                    color: '#2a2f3a'
+                                },
+                                ticks: {
+                                    color: '#8c99a6',
+                                    maxTicksLimit: 10
+                                }
+                            },
+                            y: {
+                                title: {
+                                    display: true,
+                                    text: '盈亏金额',
+                                    color: '#8c99a6',
+                                    font: {
+                                        size: 14
+                                    }
+                                },
+                                grid: {
+                                    color: '#2a2f3a'
+                                },
+                                ticks: {
+                                    color: '#8c99a6',
+                                    callback: function(value) {
+                                        return value.toLocaleString('zh-CN');
+                                    }
+                                }
+                            }
+                        },
+                                interaction: {
+                                    mode: 'nearest',
+                                    axis: 'x',
+                                    intersect: false
+                                }
+                    }
+                });
+            }
+
+            // 从合约代码中提取期权代码前缀（用于查找乘数）
+            function extractOptionPrefix(contractCode) {
+                // 提取第一个数字字符前面的所有字母
+                const match = /^([A-Za-z]+)\d/.exec(contractCode);
+                if (match) {
+                    return match[1].toUpperCase();
+                }
+                return null;
+            }
+
+            // 显示合约乘数信息
+            function displayContractMultipliers(baseContract) {
+                // 从 allContracts 中查找该基础合约下的所有合约代码
+                const contractCodes = allContracts
+                    .filter(contract => contract.baseContract === baseContract)
+                    .map(contract => contract.code);
+
+                // 在合约乘数数据中查找对应的乘数
+                contractCodes.forEach(code => {
+                    const prefix = extractOptionPrefix(code);
+                    if (prefix && contractMultiplierData[prefix]) {
+                        } else if (prefix) {
+                        } else {
+                        }
+                });
+                }
+
+            // 使用原生 Canvas 绘制图表（备用方案）
+            function updateChartWithCanvas(pricePoints, profitPoints) {
+                const canvas = document.getElementById('profitChart');
+                const ctx = canvas.getContext('2d');
+                const container = canvas.parentElement;
+
+                // 设置 canvas 尺寸
+                canvas.width = container.clientWidth;
+                canvas.height = 400;
+
+                // 清空画布
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 设置边距
+                const padding = { top: 40, right: 20, bottom: 60, left: 80 };
+
+                // 计算数据范围
+                const minPrice = parseFloat(pricePoints[0]);
+                const maxPrice = parseFloat(pricePoints[pricePoints.length - 1]);
+                const minProfit = Math.min(...profitPoints);
+                const maxProfit = Math.max(...profitPoints);
+
+                // 计算绘图区域
+                const plotWidth = canvas.width - padding.left - padding.right;
+                const plotHeight = canvas.height - padding.top - padding.bottom;
+
+                // 绘制坐标轴
+                ctx.strokeStyle = '#2a2f3a';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(padding.left, padding.top);
+                ctx.lineTo(padding.left, canvas.height - padding.bottom);
+                ctx.lineTo(canvas.width - padding.right, canvas.height - padding.bottom);
+                ctx.stroke();
+
+                // 绘制零线
+                const zeroY = padding.top + plotHeight - (0 - minProfit) / (maxProfit - minProfit) * plotHeight;
+                if (zeroY >= padding.top && zeroY <= canvas.height - padding.bottom) {
+                    ctx.strokeStyle = '#4caf50';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(padding.left, zeroY);
+                    ctx.lineTo(canvas.width - padding.right, zeroY);
+                    ctx.stroke();
+                }
+
+                // 绘制盈亏曲线
+                ctx.strokeStyle = '#64b5f6';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+
+                pricePoints.forEach((price, index) => {
+                    const profit = profitPoints[index];
+
+                    // 计算坐标
+                    const x = padding.left + (parseFloat(price) - minPrice) / (maxPrice - minPrice) * plotWidth;
+                    const y = padding.top + plotHeight - (profit - minProfit) / (maxProfit - minProfit) * plotHeight;
+
+                    if (index === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                });
+
+                ctx.stroke();
+
+                // 绘制填充区域
+                ctx.fillStyle = 'rgba(100, 181, 246, 0.1)';
+                ctx.lineTo(canvas.width - padding.right, zeroY);
+                ctx.lineTo(padding.left, zeroY);
+                ctx.closePath();
+                ctx.fill();
+
+                // 绘制 X 轴标签（价格）
+                ctx.fillStyle = '#8c99a6';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'center';
+                const xLabelCount = 10;
+                for (let i = 0; i < xLabelCount; i++) {
+                    const index = Math.floor(i * (pricePoints.length - 1) / (xLabelCount - 1));
+                    const x = padding.left + index / (xLabelCount - 1) * plotWidth;
+                    ctx.fillText(pricePoints[index], x, canvas.height - padding.bottom + 20);
+                }
+
+                // 绘制 X 轴标题
+                ctx.font = '14px sans-serif';
+                ctx.fillText('标的价格', canvas.width / 2, canvas.height - 10);
+
+                // 绘制 Y 轴标签（盈亏）
+                ctx.textAlign = 'right';
+                const yLabelCount = 8;
+                for (let i = 0; i <= yLabelCount; i++) {
+                    const profit = minProfit + (maxProfit - minProfit) * i / yLabelCount;
+                    const y = padding.top + plotHeight - i / yLabelCount * plotHeight;
+                    ctx.fillText(profit.toFixed(0), padding.left - 10, y + 4);
+                }
+
+                // 绘制 Y 轴标题
+                ctx.save();
+                ctx.translate(15, canvas.height / 2);
+                ctx.rotate(-Math.PI / 2);
+                ctx.textAlign = 'center';
+                ctx.fillText('盈亏金额', 0, 0);
+                ctx.restore();
+
+                }
+        });
+    </script>
+</body>
+</html>

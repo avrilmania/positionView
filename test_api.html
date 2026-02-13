@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API 测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: #4caf50; font-weight: bold; }
+        .error { color: #f44336; font-weight: bold; }
+        .info { color: #2196f3; }
+        button {
+            background: #2196f3;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover { background: #1976d2; }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>API 配置测试</h1>
+
+    <div class="section">
+        <h2>1. BASE_URL 配置</h2>
+        <p id="baseUrlInfo">检测中...</p>
+    </div>
+
+    <div class="section">
+        <h2>2. 连接测试</h2>
+        <button onclick="testConnection()">测试连接</button>
+        <button onclick="testLogin()">测试登录</button>
+        <pre id="connectionResult">等待测试...</pre>
+    </div>
+
+    <div class="section">
+        <h2>3. LocalStorage 测试</h2>
+        <button onclick="testLocalStorage()">测试存储</button>
+        <button onclick="clearLocalStorage()">清除存储</button>
+        <pre id="storageResult">等待测试...</pre>
+    </div>
+
+    <script src="js/constants.js"></script>
+    <script src="js/app.js"></script>
+    <script>
+        // 显示 BASE_URL 配置
+        setTimeout(() => {
+            const baseUrlInfo = document.getElementById('baseUrlInfo');
+            if (typeof BASE_URL !== 'undefined') {
+                baseUrlInfo.innerHTML = `<span class="success">✓ BASE_URL 已定义</span><br>
+                                     值: <code>${BASE_URL}</code>`;
+            } else if (typeof CONFIG !== 'undefined' && CONFIG.API) {
+                baseUrlInfo.innerHTML = `<span class="warning">⚠ BASE_URL 未直接定义，使用 CONFIG.API.BASE_URL</span><br>
+                                     值: <code>${CONFIG.API.BASE_URL}</code>`;
+            } else {
+                baseUrlInfo.innerHTML = `<span class="error">✗ BASE_URL 未定义！</span>`;
+            }
+        }, 500);
+
+        // 测试连接
+        async function testConnection() {
+            const resultEl = document.getElementById('connectionResult');
+            const url = typeof BASE_URL !== 'undefined' ? BASE_URL : (CONFIG?.API?.BASE_URL || '/api');
+            resultEl.textContent = `正在连接: ${url}...`;
+
+            try {
+                const response = await fetch(url + '/accounts', {
+                    method: 'GET',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const data = await response.json();
+                resultEl.innerHTML = `<span class="success">✓ 连接成功</span>\n` +
+                                   `状态码: ${response.status}\n` +
+                                   `响应: <pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (error) {
+                resultEl.innerHTML = `<span class="error">✗ 连接失败</span>\n` +
+                                   `错误: ${error.message}\n` +
+                                   `URL: ${url}/accounts`;
+            }
+        }
+
+        // 测试登录
+        async function testLogin() {
+            const resultEl = document.getElementById('connectionResult');
+            const url = typeof BASE_URL !== 'undefined' ? BASE_URL : (CONFIG?.API?.BASE_URL || '/api');
+            resultEl.textContent = `正在登录: ${url}/login...`;
+
+            try {
+                const response = await fetch(url + '/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: 'admin', password: 'admin123' })
+                });
+                const data = await response.json();
+                resultEl.innerHTML = `<span class="success">✓ 登录${data.success ? '成功' : '失败'}</span>\n` +
+                                   `状态码: ${response.status}\n` +
+                                   `响应: <pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (error) {
+                resultEl.innerHTML = `<span class="error">✗ 登录失败</span>\n` +
+                                   `错误: ${error.message}\n` +
+                                   `URL: ${url}/login`;
+            }
+        }
+
+        // 测试 LocalStorage
+        function testLocalStorage() {
+            const resultEl = document.getElementById('storageResult');
+            try {
+                const testKey = 'test_' + Date.now();
+                localStorage.setItem(testKey, 'test_value');
+                const value = localStorage.getItem(testKey);
+                localStorage.removeItem(testKey);
+
+                resultEl.innerHTML = `<span class="success">✓ LocalStorage 可用</span>\n` +
+                                   `测试键: ${testKey}\n` +
+                                   `读写正常`;
+            } catch (error) {
+                resultEl.innerHTML = `<span class="error">✗ LocalStorage 不可用</span>\n` +
+                                   `错误: ${error.message}\n` +
+                                   `可能原因: 浏览器跟踪防护或隐私模式`;
+            }
+        }
+
+        // 清除 LocalStorage
+        function clearLocalStorage() {
+            const resultEl = document.getElementById('storageResult');
+            try {
+                localStorage.clear();
+                resultEl.innerHTML = `<span class="success">✓ LocalStorage 已清除</span>`;
+            } catch (error) {
+                resultEl.innerHTML = `<span class="error">✗ 清除失败</span>\n错误: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,1352 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif;
+}
+
+body {
+    background-color: #0a0e14;
+    color: #e6e6e6;
+    padding: 20px;
+}
+
+.container {
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+/* 账户选择器 */
+.account-selector {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.account-selector label {
+    color: #8c99a6;
+    font-size: 14px;
+}
+
+.account-selector select {
+    background-color: #1a1f2e;
+    color: #e6e6e6;
+    border: 1px solid #3a4356;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 14px;
+    cursor: pointer;
+    outline: none;
+}
+
+.account-selector select:hover {
+    border-color: #64b5f6;
+}
+
+.account-selector select:focus {
+    border-color: #64b5f6;
+}
+
+.add-account-btn {
+    background-color: #2d4a8a;
+    color: white;
+    border: none;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.add-account-btn:hover {
+    background-color: #3a5ca9;
+}
+
+/* 标签页导航 */
+.tab-nav {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #2a2f3a;
+    position: relative;
+}
+
+.tab-btn {
+    background-color: transparent;
+    color: #8c99a6;
+    border: none;
+    padding: 12px 30px;
+    font-size: 16px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+}
+
+.tab-btn:hover {
+    color: #c5cdd9;
+}
+
+.tab-btn.active {
+    color: #64b5f6;
+    border-bottom-color: #64b5f6;
+}
+
+/* 返回按钮 */
+.back-btn {
+    background-color: transparent;
+    color: #8c99a6;
+    border: none;
+    padding: 8px 12px 8px 12px;
+    cursor: pointer;
+    transition: all 0.3s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.back-btn:hover {
+    color: #c5cdd9;
+    background-color: rgba(108, 117, 125, 0.1);
+}
+
+.back-btn svg {
+    transition: transform 0.2s;
+}
+
+.back-btn:hover svg {
+    transform: translateX(-2px);
+}
+
+.tab-content {
+    display: none;
+}
+
+.tab-content.active {
+    display: block;
+}
+
+/* 交易记录页面样式 */
+h1 {
+    color: #ffffff;
+    font-size: 20px;
+    margin-bottom: 20px;
+    font-weight: normal;
+}
+
+.filter-section {
+    background-color: #141a24;
+    border-radius: 8px;
+    padding: 15px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #2a2f3a;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.filter-label {
+    color: #c5cdd9;
+    font-size: 14px;
+}
+
+.filter-select {
+    background-color: #1c2538;
+    color: #e6e6e6;
+    border: 1px solid #3a4356;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 14px;
+    min-width: 120px;
+    max-width: 140px;
+    cursor: pointer;
+    outline: none;
+}
+
+.btn {
+    background-color: #2d4a8a;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    padding: 8px 20px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+
+.btn:hover {
+    background-color: #3a5ca9;
+}
+
+.table-container {
+    background-color: #0c111a;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #2a2f3a;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+thead {
+    background-color: #141a24;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+th {
+    padding: 16px 12px;
+    text-align: center;
+    font-weight: 600;
+    font-size: 14px;
+    color: #c5cdd9;
+    border-bottom: 1px solid #2a2f3a;
+    white-space: nowrap;
+}
+
+.sortable-header {
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.2s;
+}
+
+.sortable-header:hover {
+    color: #64b5f6;
+}
+
+.sort-indicator {
+    margin-left: 5px;
+    font-size: 12px;
+    opacity: 0.6;
+}
+
+td {
+    padding: 14px 12px;
+    font-size: 14px;
+    text-align: center;
+    border-bottom: 1px solid #2a2f3a;
+}
+
+.positive {
+    color: #f44336;
+    font-weight: 600;
+}
+
+.negative {
+    color: #4caf50;
+    font-weight: 600;
+}
+
+.contract-code {
+    color: #64b5f6;
+    font-weight: 600;
+}
+
+.buy {
+    color: #f44336;
+}
+
+.sell {
+    color: #4caf50;
+}
+
+.open {
+    color: #f44336;
+}
+
+.close {
+    color: #4caf50;
+}
+
+/* 交易记录特有样式 */
+.sortable {
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    padding-right: 20px;
+}
+
+.sortable:hover {
+    background-color: #222;
+}
+
+.sortable::after {
+    content: '↕';
+    position: absolute;
+    right: 5px;
+    font-size: 12px;
+    color: #666;
+}
+
+.sortable.asc::after {
+    content: '↑';
+    color: #4a90e2;
+}
+
+.sortable.desc::after {
+    content: '↓';
+    color: #4a90e2;
+}
+
+.total-row {
+    background-color: #1a1a1a;
+    font-weight: bold;
+}
+
+.total-row td {
+    border-top: 2px solid #444;
+}
+
+/* 持仓分析特有样式 */
+.upload-section {
+    display: flex;
+    gap: 15px;
+    justify-content: center;
+    margin-bottom: 20px;
+}
+
+.file-input {
+    display: none;
+}
+
+.upload-status {
+    text-align: center;
+    margin-bottom: 20px;
+    font-size: 13px;
+    color: #8c99a6;
+}
+
+.upload-status span {
+    margin: 0 15px;
+}
+
+.upload-status .success {
+    color: #4caf50;
+}
+
+.upload-status .pending {
+    color: #ff9800;
+}
+
+.chart-section {
+    background-color: #0c111a;
+    border-radius: 8px;
+    padding: 20px;
+    margin-top: 20px;
+    border: 1px solid #2a2f3a;
+    display: none;
+}
+
+.chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 15px;
+}
+
+.chart-title {
+    color: #c5cdd9;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.chart-container {
+    position: relative;
+    height: 256px;
+    width: 100%;
+}
+
+.description {
+    color: #8c99a6;
+    font-size: 14px;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+.summary {
+    background-color: #141a24;
+    padding: 20px;
+    border-top: 1px solid #2a2f3a;
+    display: flex;
+    justify-content: space-between;
+    font-size: 15px;
+}
+
+.total-profit {
+    font-weight: 600;
+}
+
+.total-positive {
+    color: #f44336;
+}
+
+.total-negative {
+    color: #4caf50;
+}
+
+th:not(:last-child) {
+    border-right: 1px solid #2a2f3a;
+}
+
+tbody tr {
+    border-bottom: 1px solid #2a2f3a;
+    transition: background-color 0.2s;
+}
+
+tbody tr:hover {
+    background-color: #141c29;
+}
+
+td {
+    padding: 14px 12px;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+/* 弹窗样式 */
+.popup-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.7);
+    z-index: 1000;
+    justify-content: center;
+    align-items: center;
+}
+
+.popup-container {
+    background-color: #0c111a;
+    border-radius: 8px;
+    padding: 30px;
+    min-width: 400px;
+    border: 1px solid #2a2f3a;
+}
+
+.popup-title {
+    color: #c5cdd9;
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 25px;
+    text-align: center;
+}
+
+.popup-controls {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.popup-controls label {
+    color: #8c99a6;
+    font-size: 14px;
+}
+
+.popup-controls input[type="text"],
+.popup-controls input[type="number"] {
+    background-color: #1c2538;
+    color: #e6e6e6;
+    border: 1px solid #3a4356;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 14px;
+    outline: none;
+}
+
+.popup-controls input[type="text"] {
+    width: 120px;
+}
+
+.popup-controls input[type="number"] {
+    width: 100px;
+}
+
+.popup-buttons {
+    display: flex;
+    gap: 15px;
+    justify-content: center;
+    margin-top: 25px;
+}
+
+.popup-buttons .btn:first-child {
+    background-color: #3a4356;
+}
+
+.popup-buttons .btn:first-child:hover {
+    background-color: #4a5366;
+}
+
+.floating-multiplier-btn {
+    position: fixed;
+    right: -200px;
+    top: 150px;
+    background-color: #2d4a8a;
+    color: white;
+    border: none;
+    border-radius: 4px 0 0 4px;
+    padding: 10px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: right 0.3s ease-in-out;
+    z-index: 999;
+    box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.3);
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    letter-spacing: 2px;
+}
+
+.floating-multiplier-btn:hover {
+    background-color: #3a5ca9;
+    right: 0;
+}
+
+.floating-multiplier-btn.visible {
+    right: 0;
+}
+
+/* 日历样式 */
+.calendar-container {
+    background-color: #1a1f2e;
+    border-radius: 12px;
+    padding: 30px;
+    margin: 20px auto;
+    max-width: 800px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    border: 1px solid #3a4356;
+}
+
+.calendar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 25px;
+}
+
+.calendar-title {
+    color: #ffffff;
+    font-size: 28px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: 1px;
+}
+
+.calendar-nav-btn {
+    background-color: #2d4a8a;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+
+.calendar-nav-btn:hover {
+    background-color: #3a5ca9;
+}
+
+.calendar-selectors {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.calendar-select {
+    background-color: #2d4a8a;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 15px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+
+.calendar-select:hover {
+    background-color: #3a5ca9;
+}
+
+.calendar-select option {
+    background-color: #1a1f2e;
+    color: white;
+}
+
+.calendar-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 8px;
+    margin-bottom: 15px;
+}
+
+.calendar-weekdays > div {
+    text-align: center;
+    color: #8c99a6;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 10px;
+}
+
+.calendar-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 8px;
+}
+
+.calendar-day {
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 18px;
+    font-weight: 500;
+    transition: all 0.2s;
+    background-color: #1c2538;
+    color: #8c99a6;
+}
+
+.calendar-day:hover {
+    background-color: #2d4a8a;
+    color: white;
+    transform: scale(1.05);
+}
+
+.calendar-day.has-data {
+    background-color: #2d4a8a;
+    color: white;
+    font-weight: 600;
+}
+
+.calendar-day.has-data:hover {
+    background-color: #3a5ca9;
+    box-shadow: 0 4px 12px rgba(45, 74, 138, 0.4);
+}
+
+.calendar-day.today {
+    border: 2px solid #5cb85c;
+}
+
+.calendar-day.weekend {
+    color: #ff6b6b !important;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+.calendar-day.weekend:hover {
+    color: #ff6b6b !important;
+    background-color: transparent;
+    transform: none;
+}
+
+.calendar-day.weekend.has-data {
+    color: #ff6b6b !important;
+}
+
+.calendar-day.weekend.has-data:hover {
+    color: #ff6b6b !important;
+    background-color: transparent;
+    transform: none;
+}
+
+.calendar-day.selected {
+    background-color: #5cb85c !important;
+    color: white;
+}
+
+.calendar-day.selected.weekend {
+    color: #ff6b6b !important;
+}
+
+.calendar-day.selected.has-data {
+    color: white;
+}
+
+.calendar-day.selected.has-data.weekend {
+    color: #ff6b6b !important;
+}
+
+.calendar-day.empty {
+    background-color: transparent;
+    cursor: default;
+}
+
+.calendar-day.empty:hover {
+    background-color: transparent;
+    transform: none;
+}
+
+.calendar-legend {
+    display: flex;
+    justify-content: center;
+    gap: 30px;
+    margin-top: 25px;
+    padding-top: 20px;
+    border-top: 1px solid #3a4356;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #8c99a6;
+    font-size: 14px;
+}
+
+.legend-color {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+}
+
+.legend-color.has-data {
+    background-color: #2d4a8a;
+}
+
+.legend-color.no-data {
+    background-color: #1c2538;
+}
+
+#prevContractBtn:hover,
+#nextContractBtn:hover {
+    opacity: 1 !important;
+    background-color: transparent !important;
+    color: rgba(255, 255, 255, 1) !important;
+    box-shadow: none !important;
+}
+
+.market-image-wrapper {
+    display: block;
+    position: relative;
+    margin: 10px 0;
+    width: 100%;
+}
+
+.market-image-wrapper img {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+#marketImageContainer {
+    text-align: center;
+}
+
+.market-image-delete-btn {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 24px;
+    height: 24px;
+    background-color: rgba(255, 59, 48, 0.7);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s;
+    z-index: 10;
+}
+
+.market-image-wrapper:hover .market-image-delete-btn {
+    display: flex;
+}
+
+.market-image-delete-btn:hover {
+    background-color: rgba(255, 59, 48, 0.9);
+}
+
+/* K线图按钮样式 */
+.market-image-kline-btn {
+    position: absolute;
+    top: 5px;
+    right: 63px;
+    width: 28px;
+    height: 24px;
+    background-color: rgba(40, 167, 69, 0.7);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s;
+    z-index: 10;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.market-image-wrapper:hover .market-image-kline-btn {
+    display: flex;
+}
+
+.market-image-kline-btn:hover {
+    background-color: rgba(40, 167, 69, 0.9);
+}
+
+/* 只在第一张图片上显示K线按钮 */
+.market-image-wrapper:not(:first-of-type) .market-image-kline-btn {
+    display: none !important;
+}
+
+/* K线图面板样式 */
+.kline-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+}
+
+.kline-modal-overlay.active {
+    display: flex;
+}
+
+.kline-modal-content {
+    background-color: #1a1f2e;
+    border-radius: 8px;
+    padding: 20px;
+    max-width: 95vw;
+    max-height: 95vh;
+    width: 900px;
+    position: relative;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.kline-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 15px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #3a4356;
+}
+
+.kline-modal-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #e6e6e6;
+}
+
+.kline-modal-close-btn {
+    background-color: transparent;
+    color: #8c99a6;
+    border: none;
+    font-size: 24px;
+    cursor: pointer;
+    padding: 0;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    transition: all 0.2s;
+}
+
+.kline-modal-close-btn:hover {
+    background-color: rgba(255, 59, 48, 0.2);
+    color: #ff3b30;
+}
+
+.kline-chart-container {
+    width: 100%;
+    height: 600px;
+    background-color: #0a0e14;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.kline-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #8c99a6;
+    font-size: 14px;
+}
+
+.kline-modal-info {
+    margin-top: 10px;
+    padding: 10px;
+    background-color: rgba(52, 58, 70, 0.3);
+    border-radius: 4px;
+    font-size: 13px;
+    color: #8c99a6;
+}
+
+.kline-modal-info .highlight {
+    color: #52c41a;
+    font-weight: 500;
+}
+
+.market-image-collapse-btn {
+    position: absolute;
+    top: 5px;
+    right: 34px;
+    width: 24px;
+    height: 24px;
+    background-color: rgba(108, 117, 125, 0.7);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s;
+    z-index: 10;
+}
+
+.market-image-wrapper:hover .market-image-collapse-btn {
+    display: flex;
+}
+
+.market-image-collapse-btn:hover {
+    background-color: rgba(108, 117, 125, 0.9);
+}
+
+.market-image-wrapper.collapsed {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.market-image-wrapper.collapsed img {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease;
+}
+
+.market-image-wrapper.collapsed .market-image-collapse-btn {
+    display: flex !important;
+}
+
+.market-image-wrapper.collapsed .market-image-delete-btn {
+    display: none !important;
+}
+
+.market-image-wrapper:not(.collapsed) img {
+    max-height: none;
+    transition: max-height 0.3s ease;
+}
+
+/* 登录界面样式 */
+.login-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+}
+
+.login-container {
+    background-color: #ffffff;
+    border-radius: 16px;
+    padding: 50px 40px;
+    min-width: 400px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    animation: fadeInUp 0.5s ease;
+}
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.login-title {
+    color: #333333;
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    text-align: center;
+    letter-spacing: 0.5px;
+}
+
+.login-subtitle {
+    color: #999999;
+    font-size: 14px;
+    margin-bottom: 40px;
+    text-align: center;
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.form-group label {
+    color: #666666;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.form-group input {
+    padding: 14px 16px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 15px;
+    color: #333333;
+    outline: none;
+    transition: all 0.3s;
+}
+
+.form-group input:focus {
+    border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.form-group input::placeholder {
+    color: #cccccc;
+}
+
+.login-button {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s;
+    margin-top: 10px;
+}
+
+.login-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+}
+
+.login-button:active {
+    transform: translateY(0);
+}
+
+.login-error {
+    color: #ff4444;
+    font-size: 14px;
+    text-align: center;
+    margin-top: 10px;
+    display: none;
+    animation: shake 0.5s ease;
+}
+
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20%, 60% { transform: translateX(-10px); }
+    40%, 80% { transform: translateX(10px); }
+}
+
+/* 退出登录按钮样式 */
+.logout-btn {
+    background-color: #4a5568;
+    color: #a0aec0;
+    border: none;
+    padding: 6px 14px;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.logout-btn:hover {
+    background-color: #5a6578;
+    color: #cbd5e0;
+}
+
+.logout-btn:active {
+    background-color: #4a5568;
+}
+
+/* 右键菜单样式 */
+.context-menu {
+    position: fixed;
+    background: #1a1f2e;
+    border: 1px solid #3a4356;
+    border-radius: 8px;
+    padding: 8px 0;
+    min-width: 180px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    z-index: 3000;
+    animation: contextMenuFadeIn 0.15s ease;
+}
+
+@keyframes contextMenuFadeIn {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    cursor: pointer;
+    color: #e6e6e6;
+    font-size: 14px;
+    transition: background 0.2s ease;
+}
+
+.context-menu-item:hover {
+    background: #2a3344;
+}
+
+.context-menu-icon {
+    width: 18px;
+    height: 18px;
+}
+
+/* 交易计划浮动按钮样式 */
+.trading-plan-button {
+    position: fixed;
+    left: 20px;
+    top: 40%;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(33, 150, 243, 0.4);
+    transition: all 0.3s ease;
+    z-index: 1000;
+}
+
+.trading-plan-button:hover {
+    transform: scale(1.1);
+    box-shadow: 0 6px 16px rgba(33, 150, 243, 0.6);
+}
+
+.trading-plan-button:active {
+    transform: scale(0.95);
+}
+
+.trading-plan-icon {
+    width: 28px;
+    height: 28px;
+    color: white;
+}
+
+.trading-plan-count {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 24px;
+    height: 24px;
+    background: #f44336;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(244, 67, 54, 0.4);
+}
+
+/* 交易计划模态框样式 */
+.trading-plan-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.trading-plan-modal-content {
+    background: #1a1f2e;
+    border-radius: 12px;
+    max-width: 600px;
+    width: 90%;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    animation: slideIn 0.3s ease;
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateY(-20px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.trading-plan-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 24px;
+    border-bottom: 1px solid #3a4356;
+}
+
+.trading-plan-modal-title {
+    margin: 0;
+    color: #e6e6e6;
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.trading-plan-modal-close-btn {
+    background: transparent;
+    border: none;
+    color: #8c99a6;
+    font-size: 28px;
+    cursor: pointer;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: all 0.2s ease;
+}
+
+.trading-plan-modal-close-btn:hover {
+    background: #2a3344;
+    color: #e6e6e6;
+}
+
+.trading-plan-list {
+    padding: 16px 24px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+.trading-plan-item {
+    padding: 16px;
+    margin-bottom: 12px;
+    background: #141a24;
+    border-radius: 8px;
+    border: 1px solid #3a4356;
+    transition: all 0.2s ease;
+}
+
+.trading-plan-item:hover {
+    border-color: #2196F3;
+    box-shadow: 0 2px 8px rgba(33, 150, 243, 0.15);
+}
+
+.trading-plan-item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.trading-plan-contract {
+    color: #2196F3;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.2s ease;
+}
+
+.trading-plan-contract:hover {
+    color: #1976D2;
+    text-decoration: underline;
+}
+
+.trading-plan-delete-btn {
+    background: transparent;
+    border: none;
+    color: #f44336;
+    cursor: pointer;
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 4px;
+    transition: all 0.2s ease;
+}
+
+.trading-plan-delete-btn:hover {
+    background: rgba(244, 67, 54, 0.1);
+}
+
+.trading-plan-content {
+    color: #8c99a6;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.trading-plan-empty {
+    text-align: center;
+    padding: 40px 20px;
+    color: #8c99a6;
+    font-size: 14px;
+}

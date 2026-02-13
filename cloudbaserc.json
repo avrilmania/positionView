@@ -1,0 +1,6 @@
+{
+  "envId": "work-0gcfzkso3a901fc8",
+  "cloudrun": {
+    "name": "trading-position-api"
+  }
+}

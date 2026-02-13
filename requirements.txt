@@ -1,0 +1,7 @@
+flask
+flask-cors
+akshare
+pyjwt==2.10.1
+bcrypt==5.0.0
+watchdog==4.0.0
+
