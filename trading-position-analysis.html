@@ -6,10 +6,18 @@
     <title>交易记录与持仓分析</title>
     <link rel="stylesheet" href="css/main.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js?v=20260203v6"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js?v=20260203v6"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js?v=20260203v6"></script>
     <script src="https://cdn.plot.ly/plotly-2.27.0.min.js?v=20260203v6"></script>
 
     <!-- 模块化 JavaScript -->
+    <!-- xlsx-js-style 支持样式的SheetJS -->
+    <script src="https://unpkg.com/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+    <script>
+        // 验证xlsx-js-style是否正确加载
+        console.log('XLSX version:', XLSX.version);
+        console.log('XLSX has style support:', typeof XLSX.utils.aoa_to_sheet !== 'undefined');
+    </script>
     <script src="js/utils.js"></script>
     <script src="js/api.js"></script>
     <script src="js/data-management.js"></script>
@@ -17,6 +25,7 @@
     <script src="js/kline.js"></script>
     <script src="js/trading-analysis.js"></script>
     <script src="js/screenshot.js"></script>
+    <script src="js/note.js"></script>
     <script src="js/main.js"></script>
 </head>
 <body>
@@ -54,7 +63,6 @@
                 <select id="accountSelect">
                     <option value="default">默认账户</option>
                 </select>
-                <button class="add-account-btn" id="addAccountBtn">+</button>
             </div>
             <button class="logout-btn" id="logoutBtn">
                 退出
@@ -100,7 +108,9 @@
                 </select>
                 <!-- <button class="btn" id="priceSourceToggle">akshare</button> -->
                 <!-- <button class="btn" id="uploadMarketBtn" style="display: none;">行情</button> -->
+                <button class="btn" id="generateExcelBtn">生成Excel</button>
                 <button class="btn" id="screenshotBtn" style="display: none;">截图</button>
+                <button class="btn" id="generateNoteBtn" style="display: none;">生成笔记</button>
                 <input type="file" id="marketImageInput" accept="image/*" style="display: none;">
                 <span id="screenshotStatus" style="color: #5cb85c; font-size: 15px; font-weight: 500; margin-left: 10px; vertical-align: middle;"></span>
             </div>
@@ -119,7 +129,10 @@
                 </div>
                 <!-- 行情简评输入区域 -->
                 <div id="marketCommentSection" style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #3a4356;">
-                    <label style="color: #c5cdd9; font-size: 14px; display: block; margin-bottom: 8px;">行情简评：</label>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <label style="color: #c5cdd9; font-size: 14px; margin: 0;">行情简评：</label>
+                        <button id="copyCommentBtn" style="display: none; background-color: #2d5a27; color: #e6e6e6; border: 1px solid #3a4356; padding: 4px 12px; border-radius: 4px; font-size: 12px; cursor: pointer;">复制</button>
+                    </div>
                     <textarea id="marketCommentInput" style="width: 100%; height: 80px; padding: 10px; background-color: #141a24; border: 1px solid #3a4356; border-radius: 6px; color: #e6e6e6; font-size: 14px; resize: vertical; font-family: inherit;" placeholder="请输入行情简评..."></textarea>
                 </div>
             </div>
@@ -494,6 +507,11 @@
             
             // 调整图表大小
             window.dispatchEvent(new Event('resize'));
+        }
+
+        // 注册 Chart.js datalabels 插件
+        if (typeof ChartDataLabels !== 'undefined') {
+            Chart.register(ChartDataLabels);
         }
 
         // 主初始化代码
@@ -961,6 +979,11 @@
             const COMMON_BAR_CHART_OPTIONS = {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: {
+                    padding: {
+                        top: 25
+                    }
+                },
                 plugins: {
                     legend: { display: false },
                     tooltip: {
@@ -978,6 +1001,21 @@
                                 }
                                 return label;
                             }
+                        }
+                    },
+                    datalabels: {
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 2,
+                        color: '#e6e6e6',
+                        font: {
+                            weight: 'bold',
+                            size: 11
+                        },
+                        formatter: function(value) {
+                            // 显示整数，四舍五入，不带千分位，0不显示
+                            const rounded = Math.round(value);
+                            return rounded === 0 ? null : rounded;
                         }
                     }
                 },
@@ -1093,45 +1131,12 @@
             }
 
             // ========== 账户管理 ==========
-            async function loadAccounts() {
-                try {
-                    const response = await fetch(`${BASE_URL}/accounts`);
-                    if (response.ok) {
-                        const result = await response.json();
-                        if (result.success && result.accounts) {
-                            const accountSelect = document.getElementById('accountSelect');
-                            accountSelect.innerHTML = '';
-
-                            // 确保至少有默认账户选项
-                            if (!result.accounts.includes('default')) {
-                                const defaultOption = document.createElement('option');
-                                defaultOption.value = 'default';
-                                defaultOption.textContent = '默认账户';
-                                if (currentAccount === 'default') {
-                                    defaultOption.selected = true;
-                                }
-                                accountSelect.appendChild(defaultOption);
-                            }
-
-                            result.accounts.forEach(account => {
-                                const option = document.createElement('option');
-                                option.value = account;
-                                option.textContent = account === 'default' ? '默认账户' : account;
-                                if (account === currentAccount) {
-                                    option.selected = true;
-                                }
-                                accountSelect.appendChild(option);
-                            });
-
-                            }
-                    }
-                } catch (error) {
-                    console.error('加载账户列表失败:', error);
-                }
-            }
+            // 使用 account.js 中的 loadAccounts 函数
 
             function switchAccount(account) {
                 currentAccount = account;
+                // 同步到全局变量（用于生成Excel）
+                window.currentAccount = account;
                 // 清空当前数据
                 allContracts = [];
                 tradeData = [];
@@ -1261,57 +1266,34 @@
                 localStorage.setItem('currentAccount', account);
             }
 
-            async function addAccount() {
-                const accountName = prompt('请输入新账户名称:');
-                if (accountName && accountName.trim()) {
-                    const name = accountName.trim();
-                    
-                    // 检查账户是否已存在
-                    const accountSelect = document.getElementById('accountSelect');
-                    const exists = Array.from(accountSelect.options).some(opt => opt.value === name);
-                    
-                    if (exists) {
-                        alert('该账户已存在!');
-                        return;
-                    }
-                    
-                    // 添加新账户选项
-                    const option = document.createElement('option');
-                    option.value = name;
-                    option.textContent = name;
-                    accountSelect.appendChild(option);
-                    accountSelect.value = name;
-                    
-                    // 切换到新账户
-                    switchAccount(name);
-                }
-            }
-
             // 初始化账户相关事件
             document.getElementById('accountSelect').addEventListener('change', function(e) {
                 switchAccount(e.target.value);
-            });
-
-            document.getElementById('addAccountBtn').addEventListener('click', function() {
-                addAccount();
             });
 
             // 从localStorage恢复账户
             const savedAccount = localStorage.getItem('currentAccount');
             if (savedAccount) {
                 currentAccount = savedAccount;
+                // 同步到全局变量（用于生成Excel）
+                window.currentAccount = savedAccount;
             }
 
             // 加载账户列表并等待完成后初始化日历
             // 加载目录配置（从服务器）
             loadDirectoryConfigFromServer();
-            loadAccounts().then(() => {
+            
+            // 使用 account.js 中的 loadAccounts
+            if (typeof window.loadAccounts === 'function') {
+                window.loadAccounts().then(() => {
+                    initCalendar();
+                }).catch(error => {
+                    console.error('初始化账户失败:', error);
+                    initCalendar();
+                });
+            } else {
                 initCalendar();
-            }).catch(error => {
-                console.error('初始化账户失败:', error);
-                // 即使失败也初始化日历
-                initCalendar();
-            });
+            }
 
             // ========== 账户管理结束 ==========
 
@@ -2584,6 +2566,7 @@
                         futuresPrice: futuresPrice, // 存储期货收盘价
                         plugins: {
                             legend: { display: false },
+                            datalabels: { display: false },
                             tooltip: {
                                 mode: 'index',
                                 intersect: false,
@@ -4096,6 +4079,13 @@
             //     }
             // });
 
+            // ========== 生成Excel功能 ==========
+            document.getElementById('generateExcelBtn').addEventListener('click', async function() {
+                if (typeof window.generateExcel === 'function') {
+                    await window.generateExcel();
+                }
+            });
+
             // ========== 截图功能 ==========
             document.getElementById('screenshotBtn').addEventListener('click', async function() {
                 try {
@@ -4128,6 +4118,51 @@
                         }
                     `;
                     document.head.appendChild(style);
+
+                    // 判断是否选择了单个品种
+                    const contractFilter = document.getElementById('contractFilter');
+                    const selectedContract = contractFilter ? contractFilter.value : '';
+                    
+                    // 如果选择了单个品种，添加品种标题
+                    if (selectedContract) {
+                        const expiryInfoEl = document.getElementById('expiryInfo');
+                        const expiryText = expiryInfoEl ? expiryInfoEl.textContent.trim() : '';
+
+                        // 构建标题内容
+                        let titleText = selectedContract;
+                        if (expiryText) {
+                            // 提取到期日和剩余天数信息
+                            // expiryText 格式: " 到期日: 2026-04-13 (剩余28天)" 或 " 到期日: 2026-04-13"
+                            const match = expiryText.match(/到期日:\s*(\d{4}-\d{2}-\d{2})(?:\s*\(剩余(\d+)天\))?/);
+                            if (match) {
+                                const expiryDate = match[1];
+                                const remainingDays = match[2];
+                                if (remainingDays) {
+                                    titleText = `${selectedContract}（${expiryDate} 剩余${remainingDays}天）`;
+                                } else {
+                                    titleText = `${selectedContract}（${expiryDate}）`;
+                                }
+                            }
+                        }
+
+                        // 创建标题元素
+                        const titleElement = document.createElement('div');
+                        titleElement.style.textAlign = 'left';
+                        titleElement.style.padding = '15px 20px';
+                        titleElement.style.marginBottom = '20px';
+                        titleElement.style.backgroundColor = '#1a1f2e';
+                        titleElement.style.borderRadius = '8px';
+                        titleElement.style.border = '1px solid #3a4356';
+
+                        const titleSpan = document.createElement('span');
+                        titleSpan.style.fontSize = '24px';
+                        titleSpan.style.fontWeight = 'bold';
+                        titleSpan.style.color = '#e6e6e6';
+                        titleSpan.textContent = titleText;
+                        titleElement.appendChild(titleSpan);
+
+                        tempContainer.appendChild(titleElement);
+                    }
 
                     // 添加资金面板（如果存在且显示）
                     const fundInfoContainer = document.getElementById('fundInfoContainer');
@@ -4191,6 +4226,13 @@
                         const commentSection = document.getElementById('marketCommentSection');
                         if (commentSection) {
                             const commentClone = commentSection.cloneNode(true);
+                            
+                            // 移除复制按钮
+                            const copyBtn = commentClone.querySelector('#copyCommentBtn');
+                            if (copyBtn) {
+                                copyBtn.remove();
+                            }
+                            
                             // 将textarea内容转换为div以正确换行
                             const originalTextarea = commentSection.querySelector('#marketCommentInput');
                             const clonedTextarea = commentClone.querySelector('#marketCommentInput');
@@ -4453,6 +4495,20 @@
                     }, 2000);
                     btn.disabled = false;
                     btn.textContent = '截图';
+                }
+            });
+
+            // ========== 生成笔记功能 ==========
+            document.getElementById('generateNoteBtn').addEventListener('click', async function() {
+                // 同步数据到window对象
+                window.allContracts = allContracts;
+                window.tradeData = tradeData;
+                window.fundData = fundData;
+                window.selectedProducts = selectedProducts;
+                window.currentAccount = currentAccount;
+                
+                if (typeof window.generateNote === 'function') {
+                    await window.generateNote();
                 }
             });
 
@@ -5079,6 +5135,9 @@
                         throw new Error(result.error || '加载失败');
                     }
 
+                    // 保存当前选择的日期到全局变量（用于生成Excel）
+                    window.currentDisplayDate = dateStr;
+
                     // 处理CSV文件（持仓敏感度、实时持仓为必需，交易记录和资金为可选）
                     const { realtime, sensitivity, trade, fund } = result.data;
 
@@ -5116,6 +5175,11 @@
                     // 所有文件处理完成后，更新UI
                     // 将日期添加到可用日期集合
                     availableDates.add(dateStr);
+                    // 同步到全局变量（用于生成Excel）
+                    if (!window.availableDates) {
+                        window.availableDates = new Set();
+                    }
+                    window.availableDates.add(dateStr);
 
                     // 更新日期显示
                     const fileDateEl = document.getElementById('fileDate');
@@ -5376,7 +5440,21 @@
                 const selectedExchange = exchangeFilter ? exchangeFilter.value : null;
                 const selectedContract = contractFilter ? contractFilter.value : null;
 
-                // 如果不是"全部交易所+全部品种"状态，隐藏资金面板
+                // 控制生成Excel按钮的显示：只在"全部交易所+全部品种"状态下显示
+            const generateExcelBtn = document.getElementById('generateExcelBtn');
+            if (generateExcelBtn) {
+                const isAllSelected = selectedExchange === '' && selectedContract === '' && selectedProducts.size === 0;
+                generateExcelBtn.style.display = isAllSelected ? 'inline-block' : 'none';
+            }
+
+            // 控制生成笔记按钮的显示：只在"全部交易所+全部品种"状态下显示
+            const generateNoteBtn = document.getElementById('generateNoteBtn');
+            if (generateNoteBtn) {
+                const isAllSelected = selectedExchange === '' && selectedContract === '' && selectedProducts.size === 0;
+                generateNoteBtn.style.display = isAllSelected ? 'inline-block' : 'none';
+            }
+
+            // 如果不是"全部交易所+全部品种"状态，隐藏资金面板
                 // 包括：选择了交易所、选择了品种下拉框、或通过品种筛选面板选择了品种
                 if (selectedExchange !== '' || selectedContract !== '' || selectedProducts.size > 0) {
                     const fundContainer = document.getElementById('fundInfoContainer');
@@ -5952,16 +6030,7 @@
                 }
             }
 
-            // ========== 上传行情图片功能（已禁用）==========
-            /*
-            const uploadMarketBtn = document.getElementById('uploadMarketBtn');
-            const marketImageInput = document.getElementById('marketImageInput');
-
-            // 点击上传行情按钮
-            uploadMarketBtn.addEventListener('click', function() {
-                marketImageInput.click();
-            });
-
+            // ========== 上传行情图片功能（粘贴上传）==========
             // 右键粘贴上传功能
             document.addEventListener('paste', async function(e) {
                 const selectedContract = contractFilter.value;
@@ -6001,10 +6070,6 @@
                 formData.append('account', currentAccount);
 
                 try {
-                    // 显示上传中状态
-                    uploadMarketBtn.textContent = '上传中...';
-                    uploadMarketBtn.disabled = true;
-
                     // 发送上传请求
                     const response = await fetch(`${BASE_URL}/upload_market_image/${currentDate}`, {
                         method: 'POST',
@@ -6021,73 +6086,8 @@
                 } catch (error) {
                     console.error('上传行情图片出错:', error);
                     alert('上传失败：' + error.message);
-                } finally {
-                    // 恢复按钮状态
-                    uploadMarketBtn.textContent = '行情';
-                    uploadMarketBtn.disabled = false;
                 }
             });
-
-            // 文件选择变化事件
-            marketImageInput.addEventListener('change', async function(e) {
-                const file = e.target.files[0];
-                if (!file) return;
-
-                // 检查是否是图片文件
-                if (!file.type.startsWith('image/')) {
-                    alert('请选择图片文件重新上传');
-                    marketImageInput.value = '';
-                    return;
-                }
-
-                const selectedContract = contractFilter.value;
-                const fileDateEl = document.getElementById('fileDate');
-                const currentDate = fileDateEl ? fileDateEl.textContent.trim() : '';
-                if (!currentDate) {
-                    alert('请先选择一个交易日期');
-                    return;
-                }
-                if (!selectedContract) {
-                    alert('请先选择一个合约品种');
-                    return;
-                }
-
-                // 构建表单数据
-                const formData = new FormData();
-                formData.append('file', file);
-                formData.append('contract', selectedContract);
-                formData.append('date', currentDate);
-                formData.append('account', currentAccount);
-
-                try {
-                    // 显示上传中状态
-                    uploadMarketBtn.textContent = '上传中...';
-                    uploadMarketBtn.disabled = true;
-
-                    // 发送上传请求
-                    const response = await fetch(`${BASE_URL}/upload_market_image/${currentDate}`, {
-                        method: 'POST',
-                        body: formData
-                    });
-
-                    const result = await response.json();
-                    if (result.success) {
-                        // 重新加载行情图片
-                        loadMarketImage(selectedContract);
-                    } else {
-                        alert('上传失败：' + (result.error || '未知错误'));
-                    }
-                } catch (error) {
-                    console.error('上传行情图片出错:', error);
-                    alert('上传失败：' + error.message);
-                } finally {
-                    // 恢复按钮状态
-                    uploadMarketBtn.textContent = '行情';
-                    uploadMarketBtn.disabled = false;
-                    marketImageInput.value = '';
-                }
-            });
-            */
 
             // 加载行情图片
             async function loadMarketImage(contract) {
@@ -6244,6 +6244,12 @@
                 const fileDateEl = document.getElementById('fileDate');
                 const currentDate = fileDateEl ? fileDateEl.textContent.trim() : '';
                 const commentInput = document.getElementById('marketCommentInput');
+                const copyBtn = document.getElementById('copyCommentBtn');
+
+                // 非默认账户时显示复制按钮
+                if (copyBtn) {
+                    copyBtn.style.display = currentAccount !== 'default' ? 'inline-block' : 'none';
+                }
 
                 try {
                     const response = await fetch(`${BASE_URL}/get_market_comments/${currentDate}?account=${currentAccount}`);
@@ -6259,6 +6265,60 @@
                     commentInput.value = '';
                 }
             }
+
+            // 从默认账户复制行情简评
+            async function copyCommentFromDefault() {
+                const fileDateEl = document.getElementById('fileDate');
+                const currentDate = fileDateEl ? fileDateEl.textContent.trim() : '';
+                const selectedContract = contractFilter.value;
+                const commentInput = document.getElementById('marketCommentInput');
+
+                if (!currentDate || !selectedContract) {
+                    alert('请先选择品种');
+                    return;
+                }
+
+                try {
+                    // 从默认账户获取简评
+                    const response = await fetch(`${BASE_URL}/get_market_comments/${currentDate}?account=default`);
+                    const result = await response.json();
+
+                    if (result.success && result.comments && result.comments[selectedContract]) {
+                        const defaultComment = result.comments[selectedContract];
+                        
+                        // 填入输入框
+                        commentInput.value = defaultComment;
+                        
+                        // 自动保存到当前账户
+                        const saveResponse = await fetch(`${BASE_URL}/save_market_comment/${currentDate}`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                account: currentAccount,
+                                contract: selectedContract,
+                                comment: defaultComment
+                            })
+                        });
+                        
+                        const saveResult = await saveResponse.json();
+                        if (saveResult.success) {
+                            showStatus('已从默认账户复制行情简评', 'success');
+                        } else {
+                            alert('保存失败，请重试');
+                        }
+                    } else {
+                        alert('默认账户下该品种暂无行情简评');
+                    }
+                } catch (error) {
+                    console.error('复制行情简评出错:', error);
+                    alert('复制失败：' + error.message);
+                }
+            }
+
+            // 复制按钮点击事件
+            document.getElementById('copyCommentBtn').addEventListener('click', copyCommentFromDefault);
 
             // 保存行情简评（输入框失去焦点时自动保存）
             document.getElementById('marketCommentInput').addEventListener('blur', async function() {

@@ -27,3 +27,6 @@ Thumbs.db
 $null
 *.bak
 users.json
+.env
+*.tmp
+.codebuddy/

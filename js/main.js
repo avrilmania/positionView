@@ -50,6 +50,790 @@ document.addEventListener('DOMContentLoaded', function() {
     initTradingPlanFeature();
 });
 
+// ========== Excel生成功能 ==========
+
+// 应用黑色加粗边框样式
+function applyBoldBorderStyle(worksheet) {
+    const range = XLSX.utils.decode_range(worksheet['!ref']);
+    for (let R = range.s.r; R <= range.e.r; ++R) {
+        for (let C = range.s.c; C <= range.e.c; ++C) {
+            const cell_address = {r:R, c:C};
+            if (!worksheet[cell_address]) continue;
+            worksheet[cell_address].s = worksheet[cell_address].s || {};
+            worksheet[cell_address].s.border = worksheet[cell_address].s.border || {};
+            worksheet[cell_address].s.border.bottom = { style: 'thick', color: { auto: 1 } };
+            worksheet[cell_address].s.font = worksheet[cell_address].s.font || {};
+            worksheet[cell_address].s.font.bold = true;
+        }
+    }
+}
+
+// 应用Excel样式（黄色背景等）
+function applyExcelStyles(worksheet) {
+    const range = XLSX.utils.decode_range(worksheet['!ref']);
+    
+    // 设置黄色背景样式
+    const yellowFill = {
+        fgColor: { rgb: "FFFF00" }
+    };
+    
+    // 设置边框样式
+    const borderStyle = {
+        top: { style: 'thin', color: { rgb: "000000" } },
+        bottom: { style: 'thin', color: { rgb: "000000" } },
+        left: { style: 'thin', color: { rgb: "000000" } },
+        right: { style: 'thin', color: { rgb: "000000" } }
+    };
+    
+    for (let R = range.s.r; R <= range.e.r; ++R) {
+        for (let C = range.s.c; C <= range.e.c; ++C) {
+            const cell_address = {r:R, c:C};
+            if (!worksheet[cell_address]) continue;
+            
+            const cell = worksheet[cell_address];
+            const cellText = cell.v !== undefined ? String(cell.v) : '';
+            
+            // 为品种标题行设置黄色背景（包含"标的"的行）
+            if (cellText === '标的' || cellText === '$Delta') {
+                cell.s = {
+                    fill: yellowFill,
+                    border: borderStyle,
+                    font: { bold: true }
+                };
+            }
+            
+            // 为表头行设置黄色背景（包含"部位"的行）
+            if (cellText === '部位' || cellText === '数量' || cellText === '实时浮动盈亏' || 
+                cellText === '昨日收盘盈亏' || cellText === '单日盈亏损益') {
+                cell.s = {
+                    fill: yellowFill,
+                    border: borderStyle,
+                    font: { bold: true }
+                };
+            }
+            
+            // 设置所有单元格的字体样式和边框
+            if (!cell.s) {
+                cell.s = {
+                    border: borderStyle,
+                    font: { bold: true }
+                };
+            } else if (!cell.s.border) {
+                cell.s.border = borderStyle;
+            } else if (!cell.s.font) {
+                cell.s.font = { bold: true };
+            }
+        }
+    }
+}
+
+// 生成单个品种的工作表
+function generateProductSheet(product, contracts, previousContracts, netValue) {
+    // 创建昨日数据映射
+    const previousDataMap = new Map();
+    if (previousContracts && previousContracts.length > 0) {
+        previousContracts.forEach(contract => {
+            previousDataMap.set(contract.code, contract);
+        });
+    }
+    
+    // 计算合计数据
+    let totalFloatingPnl = 0;
+    let totalPreviousPnl = 0;
+    let totalDailyChange = 0;
+    
+    // 数据行
+    const dataRows = contracts.map(contract => {
+        const previousContract = previousDataMap.get(contract.code);
+        const previousPnl = previousContract ? previousContract.floatingPnl : 0;
+        const dailyChange = contract.floatingPnl - previousPnl;
+        
+        totalFloatingPnl += contract.floatingPnl || 0;
+        totalPreviousPnl += previousPnl;
+        totalDailyChange += dailyChange;
+        
+        return [
+            '', 
+            `${contract.code} ${contract.direction}`, 
+            contract.dollarDelta, 
+            contract.position, 
+            contract.floatingPnl, 
+            previousPnl,
+            dailyChange
+        ];
+    });
+    
+    const data = [
+        // 表头行
+        ['标的', product, '$Delta', ''],
+        ['', '', '部位', '数量', '实时浮动盈亏', '昨日收盘盈亏', '单日盈亏损益'],
+        
+        // 数据行
+        ...dataRows,
+        
+        // 合计行
+        ['', '', '', '', 
+         totalFloatingPnl,
+         totalPreviousPnl,
+         totalDailyChange]
+    ];
+    
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    applyBoldBorderStyle(ws);
+    return ws;
+}
+
+// Excel生成核心函数
+async function generateExcel() {
+    try {
+        // 使用用户从日历选择的日期，如果没有则使用当前日期
+        const currentDateFormat = window.currentDisplayDate;
+        
+        if (!currentDateFormat) {
+            alert('请先从日历选择日期');
+            return;
+        }
+        
+        // 确认当前使用的账户
+        const currentAccount = window.getCurrentAccount ? window.getCurrentAccount() : (window.currentAccount || 'default');
+        
+        showStatus('正在生成Excel...', 'info', 10000);
+        
+        // 检查当前日期是否有数据（使用window.availableDates）
+        const currentExists = window.availableDates && window.availableDates.has(currentDateFormat);
+        
+        if (!currentExists) {
+            alert('当前日期没有持仓数据');
+            return;
+        }
+        
+        // 从后端加载当前日期的数据（直接使用YYYY.MM.DD格式）
+        let currentResult;
+        try {
+            currentResult = await window.loadCsvFilesFromServer(currentDateFormat);
+            if (!currentResult.success || !currentResult.data) {
+                throw new Error('加载当前日期数据失败');
+            }
+        } catch (error) {
+            alert('加载当前日期数据失败，请重试');
+            return;
+        }
+        
+        // 解析当前日期的数据（合并实时持仓和持仓敏感度）
+        let currentContracts = [];
+        
+        if (currentResult.data.sensitivity && currentResult.data.realtime) {
+            currentContracts = parseAndMergePositionData(
+                currentResult.data.sensitivity, 
+                currentResult.data.realtime
+            );
+        } else if (currentResult.data.sensitivity) {
+            // 如果只有持仓敏感度数据，也尝试使用
+            currentContracts = parseSensitivityCsv(currentResult.data.sensitivity, {});
+        } else if (currentResult.data.realtime) {
+            // 如果只有实时持仓数据
+            const realtimeData = parseRealtimeCsv(currentResult.data.realtime);
+            // 实时持仓数据不包含浮动盈亏等信息，无法生成完整的Excel
+        }
+        
+        if (currentContracts.length === 0) {
+            alert('当前日期没有持仓数据');
+            return;
+        }
+        
+        // 获取当前日期的净值（动态权益含期权）
+        let currentNetValue = 0;
+        if (currentResult.data.fund) {
+            const fundData = parseFundCsv(currentResult.data.fund);
+            if (fundData && fundData.totalDynamicMargin !== undefined) {
+                currentNetValue = fundData.totalDynamicMargin;
+            }
+        }
+        
+        // 如果没有资金数据，从持仓数据计算
+        if (currentNetValue === 0 && currentContracts.length > 0) {
+            let totalFloatingPnl = 0;
+            let totalOptionValue = 0;
+            currentContracts.forEach(contract => {
+                totalFloatingPnl += contract.floatingPnl || 0;
+                totalOptionValue += contract.optionValue || 0;
+            });
+            currentNetValue = totalFloatingPnl + totalOptionValue;
+        }
+        
+        // 获取上一个有数据的日期
+        let previousDate = null;
+        let previousContracts = [];
+        let previousNetValue = 0;
+        
+        try {
+            const savedDatesResult = await window.fetchSavedDates();
+            if (savedDatesResult.success && savedDatesResult.dates) {
+                // 将日期转换为数组并排序（降序）
+                const datesArray = savedDatesResult.dates.sort().reverse();
+                
+                // 找到当前日期的前一个日期
+                const currentIndex = datesArray.indexOf(currentDateFormat);
+                if (currentIndex >= 0 && currentIndex < datesArray.length - 1) {
+                    previousDate = datesArray[currentIndex + 1];
+                    
+                    // 从后端加载上一个日期的数据（直接使用YYYY.MM.DD格式）
+                    const previousResult = await window.loadCsvFilesFromServer(previousDate);
+                    
+                    if (previousResult.success && previousResult.data) {
+                        // 解析上一个日期的数据（合并实时持仓和持仓敏感度）
+                        if (previousResult.data.sensitivity && previousResult.data.realtime) {
+                            previousContracts = parseAndMergePositionData(
+                                previousResult.data.sensitivity, 
+                                previousResult.data.realtime
+                            );
+                        }
+                        
+                        // 获取上一个日期的净值（动态权益含期权）
+                        if (previousResult.data.fund) {
+                            const fundData = parseFundCsv(previousResult.data.fund);
+                            if (fundData && fundData.totalDynamicMargin !== undefined) {
+                                previousNetValue = fundData.totalDynamicMargin;
+                            }
+                        }
+                        
+                        // 如果没有资金数据，从持仓数据计算
+                        if (previousNetValue === 0 && previousContracts.length > 0) {
+                            let prevFloatingPnl = 0;
+                            let prevOptionValue = 0;
+                            previousContracts.forEach(contract => {
+                                prevFloatingPnl += contract.floatingPnl || 0;
+                                prevOptionValue += contract.optionValue || 0;
+                            });
+                            previousNetValue = prevFloatingPnl + prevOptionValue;
+                        }
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn('获取上一个日期的数据失败:', error);
+        }
+        
+        // 计算单日净值变化
+        const netValueChange = previousNetValue > 0 ? currentNetValue - previousNetValue : 0;
+        
+        // 加载当前日期的交易记录数据（用于计算平仓盈亏）
+        let currentTradeData = [];
+        try {
+            if (currentResult.data.trade) {
+                currentTradeData = parseTradeCsv(currentResult.data.trade);
+                console.log('交易记录数据加载成功，共', currentTradeData.length, '条记录');
+            } else {
+                console.warn('当前日期没有交易记录数据');
+            }
+        } catch (error) {
+            console.warn('解析交易记录失败:', error);
+        }
+        
+        // 按品种分组持仓数据
+        const products = new Map();
+        const previousProducts = new Map();
+        
+        currentContracts.forEach(contract => {
+            const baseContract = contract.baseContract || extractBaseContract(contract.code);
+            if (!products.has(baseContract)) {
+                products.set(baseContract, []);
+            }
+            products.get(baseContract).push(contract);
+        });
+        
+        previousContracts.forEach(contract => {
+            const baseContract = contract.baseContract || extractBaseContract(contract.code);
+            if (!previousProducts.has(baseContract)) {
+                previousProducts.set(baseContract, []);
+            }
+            previousProducts.get(baseContract).push(contract);
+        });
+        
+        // 计算每个品种的平仓盈亏（基于交易记录）
+        const closedPnlByProduct = new Map();
+        currentTradeData.forEach(trade => {
+            const baseContract = extractBaseContract(trade.contractCode);
+            const pnl = parseFloat(trade.profitLoss) || 0;
+            if (!closedPnlByProduct.has(baseContract)) {
+                closedPnlByProduct.set(baseContract, 0);
+            }
+            closedPnlByProduct.set(baseContract, closedPnlByProduct.get(baseContract) + pnl);
+        });
+        
+        console.log('平仓盈亏统计:', Object.fromEntries(closedPnlByProduct));
+        console.log('当前持仓品种:', Array.from(products.keys()));
+        
+        // 创建Excel工作簿
+        const wb = XLSX.utils.book_new();
+        
+        // 净值使用动态权益（含期权）的数据
+        let netValue = 0;
+        if (currentResult.data.fund) {
+            const fundData = parseFundCsv(currentResult.data.fund);
+            if (fundData && fundData.totalDynamicMargin !== undefined) {
+                netValue = fundData.totalDynamicMargin;
+            }
+        }
+        // 如果没有资金数据，从持仓数据计算
+        if (netValue === 0 && currentContracts.length > 0) {
+            let totalFloatingPnl = 0;
+            let totalOptionValue = 0;
+            currentContracts.forEach(contract => {
+                totalFloatingPnl += contract.floatingPnl || 0;
+                totalOptionValue += contract.optionValue || 0;
+            });
+            netValue = totalFloatingPnl + totalOptionValue;
+        }
+        
+        // 为每个品种创建工作表数据
+        const allProductData = [];
+        
+        // 用于记录已全部平仓的品种
+        const fullyClosedProducts = [];
+        
+        // 样式定义
+        // 第一行样式：无背景色
+        const titleStyle = {
+            font: { bold: true, sz: 11 },
+            alignment: { horizontal: 'center', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 品种标题行样式：黄色背景
+        const headerStyle = {
+            font: { bold: true, sz: 11 },
+            fill: { fgColor: { rgb: 'FFFF00' } }, // 黄色背景
+            alignment: { horizontal: 'center', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 部位行（表头行）样式：无背景色
+        const subHeaderStyle = {
+            font: { bold: true, sz: 11 },
+            alignment: { horizontal: 'center', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        const dataStyle = {
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        const numberStyle = {
+            alignment: { horizontal: 'right' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 合计行样式：加粗但无背景色
+        const totalStyle = {
+            font: { bold: true, sz: 11 },
+            alignment: { horizontal: 'center', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        const totalNumberStyle = {
+            font: { bold: true, sz: 11 },
+            alignment: { horizontal: 'right' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 平仓盈亏行样式：浅灰色背景
+        const closedPnlStyle = {
+            font: { bold: true, sz: 11, color: { rgb: '666666' } },
+            fill: { fgColor: { rgb: 'F5F5F5' } },
+            alignment: { horizontal: 'left', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 已全部平仓汇总行样式
+        const fullyClosedStyle = {
+            font: { bold: true, sz: 11 },
+            fill: { fgColor: { rgb: 'E8E8E8' } },
+            alignment: { horizontal: 'left', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 合计行数字样式（右对齐）
+        const totalNumStyle = {
+            font: { bold: true, sz: 11 },
+            fill: { fgColor: { rgb: 'E8E8E8' } },
+            alignment: { horizontal: 'right', vertical: 'center' },
+            border: {
+                top: { style: 'thin' },
+                bottom: { style: 'thin' },
+                left: { style: 'thin' },
+                right: { style: 'thin' }
+            }
+        };
+        
+        // 辅助函数：创建带样式的单元格
+        function styledCell(value, style) {
+            return { v: value, t: typeof value === 'number' ? 'n' : 's', s: style };
+        }
+        
+        // 第一行显示日期、净值、单日净值变化（标签和数值分开）
+        const dateFormatted = currentDateFormat.replace(/\./g, '/');
+        allProductData.push([
+            styledCell(dateFormatted, titleStyle),
+            styledCell('净值', titleStyle),
+            styledCell(netValue, titleStyle),
+            styledCell('单日净值变化', titleStyle),
+            styledCell(netValueChange, titleStyle)
+        ]);
+        
+        let isFirstProduct = true;
+        
+        products.forEach((contracts, product) => {
+            const prevContracts = previousProducts.get(product) || [];
+            
+            // 如果不是第一个品种，先添加一个空行分隔
+            if (!isFirstProduct) {
+                allProductData.push(['', '', '', '', '']);
+            }
+            isFirstProduct = false;
+            
+            // 计算该品种的合计数据
+            let totalFloatingPnl = 0;
+            let totalDailyChange = 0;
+            let totalDelta = 0;
+            
+            // 先计算所有数据
+            const dataRows = [];
+            contracts.forEach(contract => {
+                const previousContract = prevContracts.find(pc => pc.code === contract.code);
+                const previousPnl = previousContract ? previousContract.floatingPnl : 0;
+                const dailyChange = contract.floatingPnl - previousPnl;
+                
+                totalFloatingPnl += contract.floatingPnl || 0;
+                totalDailyChange += dailyChange;
+                totalDelta += contract.dollarDelta || 0;
+                
+                dataRows.push([
+                    contract.code + ' ' + contract.direction, 
+                    contract.position, 
+                    contract.floatingPnl, 
+                    previousPnl,
+                    dailyChange
+                ]);
+            });
+            
+            // 添加品种标题行
+            allProductData.push([
+                styledCell('标的', headerStyle),
+                styledCell(product, headerStyle),
+                styledCell('$Delta', headerStyle),
+                styledCell(totalDelta, headerStyle),
+                styledCell('', headerStyle)
+            ]);
+            
+            // 添加表头（部位行，无背景色）
+            allProductData.push([
+                styledCell('部位', subHeaderStyle),
+                styledCell('数量', subHeaderStyle),
+                styledCell('实时浮动盈亏', subHeaderStyle),
+                styledCell('昨日收盘盈亏', subHeaderStyle),
+                styledCell('单日盈亏损益', subHeaderStyle)
+            ]);
+            
+            // 添加数据行
+            dataRows.forEach(row => {
+                allProductData.push([
+                    styledCell(row[0], dataStyle),
+                    styledCell(row[1], numberStyle),
+                    styledCell(row[2], numberStyle),
+                    styledCell(row[3], numberStyle),
+                    styledCell(row[4], numberStyle)
+                ]);
+            });
+            
+            // 添加合计行（不包含昨日收盘盈亏的合计，无背景色）
+            allProductData.push([
+                styledCell('合计', totalStyle),
+                styledCell('', totalStyle),
+                styledCell(totalFloatingPnl, totalNumberStyle),
+                styledCell('', totalStyle),
+                styledCell(totalDailyChange, totalNumberStyle)
+            ]);
+            
+            // 添加该品种的平仓盈亏行
+            const closedPnl = closedPnlByProduct.get(product) || 0;
+            if (closedPnl !== 0) {
+                allProductData.push([
+                    styledCell(`平仓盈亏：${closedPnl.toFixed(2)}`, closedPnlStyle),
+                    styledCell('', closedPnlStyle),
+                    styledCell('', closedPnlStyle),
+                    styledCell('', closedPnlStyle),
+                    styledCell('', closedPnlStyle)
+                ]);
+            }
+        });
+        
+        // 添加已全部平仓品种的汇总行
+        // 找出在交易记录中有平仓记录但当前没有持仓的品种
+        closedPnlByProduct.forEach((pnl, product) => {
+            if (!products.has(product) && pnl !== 0) {
+                fullyClosedProducts.push({ product, pnl });
+            }
+        });
+        
+        console.log('已全部平仓品种:', fullyClosedProducts);
+        
+        // 如果有已全部平仓的品种，在最后添加汇总行
+        if (fullyClosedProducts.length > 0) {
+            console.log('准备添加已全部平仓汇总行，品种数量:', fullyClosedProducts.length);
+            
+            // 添加一个空行分隔
+            allProductData.push(['', '', '', '', '']);
+            
+            // 添加汇总标题行
+            allProductData.push([
+                styledCell('已清仓品种盈亏', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell('', fullyClosedStyle)
+            ]);
+            
+            // 每个品种单独一行
+            fullyClosedProducts.forEach(item => {
+                allProductData.push([
+                    styledCell(item.product, dataStyle),
+                    styledCell('', dataStyle),
+                    styledCell('', dataStyle),
+                    styledCell('', dataStyle),
+                    styledCell(item.pnl.toFixed(2), numberStyle)
+                ]);
+            });
+            
+            // 添加合计行
+            const totalClosedPnl = fullyClosedProducts.reduce((sum, item) => sum + item.pnl, 0);
+            allProductData.push([
+                styledCell('合计', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell('', fullyClosedStyle),
+                styledCell(totalClosedPnl.toFixed(2), totalNumStyle)
+            ]);
+            
+            console.log('已添加汇总行到allProductData');
+        } else {
+            console.log('没有已全部平仓的品种');
+        }
+        
+        // 创建工作表
+        const ws = XLSX.utils.aoa_to_sheet(allProductData);
+        
+        console.log('Excel总行数:', allProductData.length);
+        
+        // 设置列宽（紧凑格式，刚好显示标题文字）
+        ws['!cols'] = [
+            { wch: 20 },  // 第1列：部位/标的/平仓盈亏
+            { wch: 9 },   // 第2列：数量
+            { wch: 15 },  // 第3列：实时浮动盈亏
+            { wch: 15 },  // 第4列：昨日收盘盈亏
+            { wch: 15 }   // 第5列：单日盈亏损益
+        ];
+        
+        XLSX.utils.book_append_sheet(wb, ws, '持仓分析');
+        
+        // 生成Excel文件并下载
+        const fileName = `持仓分析_${currentDateFormat.replace(/\./g, '')}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        
+        showStatus('Excel文件生成成功！', 'success');
+    } catch (error) {
+        showStatus('生成Excel文件失败，请重试', 'error');
+    }
+}
+
+// 解析并合并实时持仓和持仓敏感度数据
+function parseAndMergePositionData(sensitivityCsv, realtimeCsv) {
+    // 解析实时持仓CSV
+    const realtimeData = parseRealtimeCsv(realtimeCsv);
+    
+    // 解析持仓敏感度CSV并合并实时数据
+    const contracts = parseSensitivityCsv(sensitivityCsv, realtimeData);
+    
+    return contracts;
+}
+
+// 解析实时持仓CSV
+function parseRealtimeCsv(csvText) {
+    const lines = csvText.split('\n');
+    if (lines.length < 2) return {};
+    
+    const headers = parseCSVLine(lines[0]).map(h => h.trim());
+    const columnIndex = {};
+    headers.forEach((h, i) => {
+        columnIndex[h] = i;
+    });
+    
+    const realtimeData = {};
+    for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        const cells = parseCSVLine(line);
+        const code = cells[columnIndex['合约代码']]?.trim() || '';
+        
+        if (code) {
+            realtimeData[code] = {
+                latestPrice: parseFloat(cells[columnIndex['最新价']] || 0) || 0,
+                avgPrice: parseFloat(cells[columnIndex['开仓均价']] || 0) || 0,
+                ratio: parseFloat(cells[columnIndex['比例']] || 0) || 0
+            };
+        }
+    }
+    
+    return realtimeData;
+}
+
+// 解析持仓敏感度CSV并合并实时数据
+function parseSensitivityCsv(csvText, realtimeData = {}) {
+    const lines = csvText.split('\n');
+    if (lines.length < 2) return [];
+    
+    const headers = parseCSVLine(lines[0]).map(h => h.trim());
+    const columnIndex = {};
+    headers.forEach((h, i) => {
+        columnIndex[h] = i;
+    });
+    
+    const contracts = [];
+    for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        const cells = parseCSVLine(line);
+        const code = cells[columnIndex['合约代码']]?.trim() || '';
+        
+        if (!code) continue;
+        
+        const baseContract = extractBaseContract(code);
+        const realtimeInfo = realtimeData[code] || {};
+        
+        contracts.push({
+            code: code,
+            baseContract: baseContract,
+            direction: cells[columnIndex['买卖']]?.trim() || '',
+            position: parseInt(cells[columnIndex['总持仓']] || 0),
+            floatingPnl: parseFloat(cells[columnIndex['浮动盈亏']] || 0),
+            optionValue: parseFloat(cells[columnIndex['期权市值']] || 0),
+            dollarDelta: parseFloat(cells[columnIndex['$Delta']] || cells[columnIndex['Delta金额']] || 0),
+            latestPrice: realtimeInfo.latestPrice || 0,
+            avgPrice: realtimeInfo.avgPrice || 0,
+            ratio: realtimeInfo.ratio || 0
+        });
+    }
+    
+    return contracts;
+}
+
+// 解析资金CSV
+function parseFundCsv(csvText) {
+    const lines = csvText.split('\n');
+    if (lines.length < 2) return null;
+    
+    const headers = lines[0].split(',').map(h => h.trim());
+    const columnIndex = {};
+    headers.forEach((h, i) => {
+        columnIndex[h] = i;
+    });
+    
+    const dataLine = lines[1].trim();
+    if (!dataLine) return null;
+    
+    const cells = parseCSVLine(dataLine);
+    
+    return {
+        dynamicEquity: parseFloat(cells[columnIndex['动态权益']] || 0),
+        totalDynamicMargin: parseFloat(cells[columnIndex['动态权益(含 期权)']] || cells[columnIndex['动态权益']] || 0)
+    };
+}
+
+// 解析交易记录CSV
+function parseTradeCsv(csvText) {
+    const lines = csvText.split('\n');
+    if (lines.length < 2) return [];
+    
+    const headers = parseCSVLine(lines[0]).map(h => h.trim());
+    const columnIndex = {};
+    headers.forEach((h, i) => {
+        columnIndex[h] = i;
+    });
+    
+    const trades = [];
+    for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        const cells = parseCSVLine(line);
+        const contractCode = cells[columnIndex['合约代码']]?.trim() || '';
+        
+        if (contractCode) {
+            trades.push({
+                contractCode: contractCode,
+                buySell: cells[columnIndex['买卖']]?.trim() || '',
+                openClose: cells[columnIndex['开平']]?.trim() || '',
+                orderPrice: parseFloat(cells[columnIndex['报单价格']] || 0),
+                orderQuantity: parseInt(cells[columnIndex['报单数量']] || 0),
+                avgPrice: parseFloat(cells[columnIndex['成交均价']] || 0),
+                filledQuantity: parseInt(cells[columnIndex['成交数量']] || 0),
+                tradeTime: cells[columnIndex['成交时间']]?.trim() || '',
+                fee: parseFloat(cells[columnIndex['手续费']] || 0),
+                profitLoss: cells[columnIndex['平仓盈亏(逐笔)']] || '0'
+            });
+        }
+    }
+    
+    return trades;
+}
+
 // ========== 登录功能 ==========
 function initLogin() {
     const loginOverlay = document.getElementById('loginOverlay');
@@ -214,6 +998,14 @@ function initEventListeners() {
             if (typeof refreshAllDisplays === 'function') {
                 refreshAllDisplays();
             }
+        });
+    }
+    
+    // 生成Excel按钮
+    const generateExcelBtn = document.getElementById('generateExcelBtn');
+    if (generateExcelBtn) {
+        generateExcelBtn.addEventListener('click', function() {
+            generateExcel();
         });
     }
     
@@ -558,6 +1350,9 @@ function displayAllData() {
 }
 
 function showUploadModal(dateStr) {
+    // 保存用户选择的日期
+    window.currentDisplayDate = dateStr;
+    
     // 在 data-management.js 中实现
     // 简化处理：直接尝试加载数据
     if (typeof window.loadCsvFiles === 'function') {
@@ -584,6 +1379,38 @@ function initTradingPlanFeature() {
     };
 }
 
+// 设置自适应列宽
+function setAutoColumnWidth(worksheet) {
+    const range = XLSX.utils.decode_range(worksheet['!ref']);
+    
+    // 计算每列的最大宽度
+    const colWidths = {};
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+        let maxWidth = 0;
+        for (let R = range.s.r; R <= range.e.r; ++R) {
+            const cell_address = {r:R, c:C};
+            if (worksheet[cell_address]) {
+                const cell = worksheet[cell_address];
+                const cellText = cell.v !== undefined ? String(cell.v) : '';
+                // 计算实际宽度（中文字符算2个宽度，英文算1个）
+                let width = 0;
+                for (let char of cellText) {
+                    width += char.charCodeAt(0) > 255 ? 2 : 1;
+                }
+                if (width > maxWidth) {
+                    maxWidth = width;
+                }
+            }
+        }
+        colWidths[C] = maxWidth + 4; // 添加一些额外宽度
+    }
+    
+    // 设置列宽
+    worksheet['!cols'] = Object.keys(colWidths).map(col => ({
+        wch: colWidths[col]
+    }));
+}
+
 // 导出函数
 window.initLogin = initLogin;
 window.checkLoginStatus = checkLoginStatus;
@@ -591,6 +1418,7 @@ window.showLoginInterface = showLoginInterface;
 window.showMainInterface = showMainInterface;
 window.initEventListeners = initEventListeners;
 window.initCalendar = initCalendar;
+window.generateExcel = generateExcel;
 window.initYearMonthSelectors = initYearMonthSelectors;
 window.changeMonth = changeMonth;
 window.loadSavedDates = loadSavedDates;

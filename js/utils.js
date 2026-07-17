@@ -192,13 +192,25 @@ function extractBaseContract(contractCode) {
     // 移除所有空格
     const code = contractCode.trim();
     
-    // 匹配期货合约代码格式：字母+数字
-    // 支持格式：AG2412, I2501, L2502, MO2502-C-3600, etc.
-    const match = code.match(/^([A-Z]+\d+)/);
-    if (match) {
-        return match[1];
+    // 期权合约格式1：MO2601-C-8000 -> MO2601
+    const dashCPattern = /^(.+?)-[CP]-/.exec(code);
+    if (dashCPattern) {
+        return dashCPattern[1];
     }
     
+    // 期权合约格式2：br2602C12400 -> br2602, MA605C13500 -> MA605
+    const cpPattern = /^(.+?)[CP]\d+$/.exec(code);
+    if (cpPattern) {
+        return cpPattern[1];
+    }
+    
+    // 期权合约格式3（无行权价）：MA605C -> MA605, lh2605P -> lh2605
+    const cpNoNumPattern = /^(.+?\d)[CP]$/.exec(code);
+    if (cpNoNumPattern) {
+        return cpNoNumPattern[1];
+    }
+    
+    // 普通期货合约：AG2412, I2501 -> 直接返回
     return code;
 }
 

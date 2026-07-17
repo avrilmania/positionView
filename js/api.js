@@ -342,7 +342,8 @@ async function loadCsvFilesFromServer(dateStr) {
 // 获取已保存的日期列表
 async function fetchSavedDates() {
     try {
-        const response = await fetch(`${window.BASE_URL}/list_saved_dates`);
+        const account = window.currentAccount || 'default';
+        const response = await fetch(`${window.BASE_URL}/list_saved_dates?account=${account}`);
         return await response.json();
     } catch (error) {
         console.error('获取已保存日期列表失败:', error);

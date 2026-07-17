@@ -3395,6 +3395,48 @@ console.warn('[app.js] 此文件已弃用，请使用新的模块化文件');
                     const contractFilter = document.getElementById('contractFilter');
                     const isAllExchangeAndAllProducts = exchangeFilter.value === '' && contractFilter.value === '';
 
+                    // 如果不是全部品种状态，添加品种标题
+                    if (!isAllExchangeAndAllProducts && contractFilter.value) {
+                        const baseContract = contractFilter.value;
+                        const expiryInfoEl = document.getElementById('expiryInfo');
+                        const expiryText = expiryInfoEl ? expiryInfoEl.textContent.trim() : '';
+
+                        // 构建标题内容
+                        let titleText = baseContract;
+                        if (expiryText) {
+                            // 提取到期日和剩余天数信息
+                            // expiryText 格式: " 到期日: 2026-04-13 (剩余28天)" 或 " 到期日: 2026-04-13"
+                            const match = expiryText.match(/到期日:\s*(\d{4}-\d{2}-\d{2})(?:\s*\(剩余(\d+)天\))?/);
+                            if (match) {
+                                const expiryDate = match[1];
+                                const remainingDays = match[2];
+                                if (remainingDays) {
+                                    titleText = `${baseContract}（${expiryDate} 剩余${remainingDays}天）`;
+                                } else {
+                                    titleText = `${baseContract}（${expiryDate}）`;
+                                }
+                            }
+                        }
+
+                        // 创建标题元素
+                        const titleElement = document.createElement('div');
+                        titleElement.style.textAlign = 'center';
+                        titleElement.style.padding = '15px 20px';
+                        titleElement.style.marginBottom = '20px';
+                        titleElement.style.backgroundColor = '#1a1f2e';
+                        titleElement.style.borderRadius = '8px';
+                        titleElement.style.border = '1px solid #3a4356';
+
+                        const titleSpan = document.createElement('span');
+                        titleSpan.style.fontSize = '24px';
+                        titleSpan.style.fontWeight = 'bold';
+                        titleSpan.style.color = '#e6e6e6';
+                        titleSpan.textContent = titleText;
+                        titleElement.appendChild(titleSpan);
+
+                        tempContainer.appendChild(titleElement);
+                    }
+
                     if (isAllExchangeAndAllProducts) {
                         // ========== 全部交易所+全部品种状态 ==========
                         // 1. 添加盈亏统计图
@@ -4254,6 +4296,9 @@ console.warn('[app.js] 此文件已弃用，请使用新的模块化文件');
                     if (!result.success || !result.data) {
                         throw new Error(result.error || '加载失败');
                     }
+
+                    // 保存当前选择的日期到全局变量（用于生成Excel）
+                    window.currentDisplayDate = dateStr;
 
                     // 保存日期到 uploadedDates
                     uploadedDates.file1 = dateStr;
