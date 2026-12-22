@@ -19,6 +19,7 @@ import jwt
 import bcrypt
 import sys
 import shutil
+from account_analysis_service import AccountAnalysisService
 
 # 添加 src 目录到路径
 src_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src')
@@ -32,6 +33,9 @@ if not os.path.exists(DATA_DIR):
 
 # 交易所品种映射缓存文件
 EXCHANGE_MAPPING_FILE = os.path.join(DATA_DIR, 'exchange_mapping.json')
+
+# 账户分析服务
+analysis_service = AccountAnalysisService(DATA_DIR)
 
 # 目录监控配置文件
 def get_account_dir(account):
@@ -576,6 +580,61 @@ def list_accounts():
             'success': False,
             'error': str(e)
         }), 500
+
+
+@app.route('/api/account_analysis/meta')
+def account_analysis_meta():
+    """账户分析元信息：数据范围、可用周期"""
+    try:
+        account = request.args.get('account', 'default')
+        source = request.args.get('source', 'csv')
+        data = analysis_service.get_meta(account, source)
+        return jsonify({'success': True, 'data': data})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'账户分析元信息加载失败: {e}'}), 500
+
+
+@app.route('/api/account_analysis/overview')
+def account_analysis_overview():
+    """账户分析总览数据（周度 / 月度 / 年度 / 自定义区间）"""
+    try:
+        account = request.args.get('account', 'default')
+        dim = request.args.get('dim', 'custom')
+        start = request.args.get('start')
+        end = request.args.get('end')
+        basis = request.args.get('basis', 'incl')
+        source = request.args.get('source', 'csv')
+        data = analysis_service.get_overview(account, dim, start, end, basis, source)
+        return jsonify({'success': True, 'data': data})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'账户分析数据加载失败: {e}'}), 500
+
+
+@app.route('/api/account_analysis/episode_detail')
+def account_analysis_episode_detail():
+    """单个商品期权回合的完整交易过程明细（供明细表展开）"""
+    try:
+        account = request.args.get('account', 'default')
+        episode_id = request.args.get('id')
+        if episode_id is None or episode_id == '':
+            return jsonify({'success': False, 'error': '缺少回合 ID'}), 400
+        source = request.args.get('source', 'csv')
+        data = analysis_service.get_episode_detail(account, episode_id, source)
+        return jsonify({'success': True, 'data': data})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'回合明细加载失败: {e}'}), 500
 
 def get_option_multiplier(symbol):
     """

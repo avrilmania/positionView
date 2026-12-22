@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>账户分析看板</title>
+<style>
+:root{
+  --bg:#0a0e14;
+  --panel:#111823;
+  --panel-2:#151e2c;
+  --panel-3:#0e1621;
+  --border:#223044;
+  --border-soft:rgba(38,54,77,.55);
+  --text:#e8edf4;
+  --muted:#8c99a6;
+  --dim:#5f6f82;
+  --accent:#64b5f6;
+  --accent-soft:rgba(100,181,246,.12);
+  --profit:#f44336;
+  --loss:#4caf50;
+  --warn:#ffb74d;
+  --purple:#9575cd;
+  --teal:#4dd0e1;
+  --orange:#ff8a65;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:150px}
+body{
+  font-family:'Segoe UI','Microsoft YaHei',Arial,sans-serif;
+  background:
+    radial-gradient(1100px 520px at 12% -8%, rgba(100,181,246,.09), transparent 62%),
+    radial-gradient(900px 420px at 92% 0%, rgba(149,117,205,.06), transparent 58%),
+    var(--bg);
+  color:var(--text);
+  font-size:14px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+button,select{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.tone-up{color:var(--profit)!important}
+.tone-down{color:var(--loss)!important}
+.tone-flat{color:var(--muted)!important}
+
+/* ---------- top bar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:60;
+  background:rgba(10,14,20,.88);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid rgba(34,48,68,.85);
+}
+.topbar-inner{
+  max-width:1480px;margin:0 auto;padding:13px 24px;
+  display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:220px}
+.brand-mark{
+  width:36px;height:36px;border-radius:10px;flex:none;
+  background:linear-gradient(145deg,#1d3552,#0f2032);
+  border:1px solid rgba(100,181,246,.35);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 24px rgba(100,181,246,.12);
+}
+.brand-mark svg{display:block}
+.brand h1{font-size:16px;font-weight:650;letter-spacing:.02em;line-height:1.2}
+.brand p{font-size:11.5px;color:var(--dim);margin-top:2px;letter-spacing:.03em}
+.controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.control{display:flex;align-items:center;gap:8px}
+.control > span{font-size:12px;color:var(--dim);white-space:nowrap}
+select{
+  appearance:none;-webkit-appearance:none;
+  background-color:var(--panel-2);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238c99a6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;
+  color:var(--text);border:1px solid var(--border);border-radius:8px;
+  padding:8px 30px 8px 11px;font-size:12.5px;cursor:pointer;outline:none;
+  transition:border-color .18s,box-shadow .18s;
+  max-width:230px;
+}
+select:hover{border-color:rgba(100,181,246,.55)}
+select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(100,181,246,.12)}
+input[type="date"]{
+  background-color:var(--panel-2);color:var(--text);border:1px solid var(--border);
+  border-radius:8px;padding:7px 10px;font-size:12.5px;outline:none;
+  color-scheme:dark;font-family:inherit;transition:border-color .18s,box-shadow .18s;
+  min-width:132px;
+}
+input[type="date"]:hover{border-color:rgba(100,181,246,.55)}
+input[type="date"]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(100,181,246,.12)}
+.range-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.range-controls[hidden],.control[hidden]{display:none!important}
+.range-sep{color:var(--dim);font-size:12px}
+.range-error{font-size:11px;color:#ff8a80;white-space:nowrap}
+.segmented{
+  display:inline-flex;gap:2px;padding:3px;border-radius:9px;
+  background:var(--panel-3);border:1px solid var(--border);
+}
+.segmented button{
+  border:none;background:transparent;color:var(--muted);
+  padding:7px 14px;border-radius:6px;font-size:12.5px;cursor:pointer;
+  transition:background .18s,color .18s,box-shadow .18s;
+}
+.segmented button:hover{color:#c7d4e3}
+.segmented button.active{
+  background:#1a2b40;color:#dbeafe;
+  box-shadow:inset 0 0 0 1px rgba(100,181,246,.28);
+}
+.subbar{
+  max-width:1480px;margin:0 auto;padding:0 24px 11px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  font-size:12px;color:var(--dim);
+}
+.anchor-nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.anchor-nav a{
+  color:var(--muted);text-decoration:none;padding:5px 9px;border-radius:6px;
+  transition:background .18s,color .18s;
+}
+.anchor-nav a:hover{color:var(--text);background:rgba(100,181,246,.08)}
+.demo-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 10px;border-radius:999px;font-size:11px;
+  color:#ffd8a3;border:1px solid rgba(255,183,77,.35);
+  background:rgba(255,183,77,.08);white-space:nowrap;
+}
+.demo-badge i{width:5px;height:5px;border-radius:50%;background:var(--warn);display:inline-block}
+
+/* ---------- layout ---------- */
+.page{
+  max-width:1480px;margin:0 auto;padding:20px 24px 44px;
+  display:flex;flex-direction:column;gap:26px;
+  animation:fadeIn .35s ease both;
+}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.page-intro{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding-top:4px;
+}
+.page-intro h2{font-size:21px;font-weight:650;letter-spacing:.01em;margin-top:2px}
+.eyebrow{
+  font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;
+  color:#6382a4;font-weight:600;
+}
+.intro-desc{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.55}
+.meta-chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:5px 10px;border-radius:7px;font-size:11.5px;color:var(--muted);
+  background:rgba(17,25,38,.75);border:1px solid var(--border-soft);white-space:nowrap;
+}
+.chip.accent{color:#cfe7ff;border-color:rgba(100,181,246,.28);background:rgba(100,181,246,.08)}
+
+/* ---------- KPI ---------- */
+.kpi-grid{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;
+}
+.kpi-card{
+  position:relative;overflow:hidden;
+  background:linear-gradient(180deg,rgba(21,30,44,.92),rgba(14,21,33,.96));
+  border:1px solid var(--border);border-radius:13px;
+  padding:14px 16px 13px;min-height:104px;
+  transition:border-color .2s,transform .2s,box-shadow .2s;
+}
+.kpi-card:hover{border-color:rgba(100,181,246,.42);transform:translateY(-1px);box-shadow:0 10px 26px rgba(0,0,0,.18)}
+.kpi-card.primary{box-shadow:inset 3px 0 0 var(--accent)}
+.kpi-card.primary:hover{box-shadow:inset 3px 0 0 var(--accent),0 10px 26px rgba(0,0,0,.18)}
+.kpi-card::after{
+  content:'';position:absolute;right:-20px;top:-28px;width:92px;height:92px;border-radius:50%;
+  background:radial-gradient(circle,rgba(100,181,246,.08),transparent 70%);pointer-events:none;
+}
+.kpi-label{font-size:11.5px;color:var(--muted);letter-spacing:.02em;display:flex;align-items:center;justify-content:space-between}
+.kpi-value{font-size:24px;font-weight:650;letter-spacing:-.02em;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1.15}
+.kpi-sub{font-size:11.5px;color:var(--dim);margin-top:6px;line-height:1.45}
+
+/* ---------- sections & cards ---------- */
+.section{display:flex;flex-direction:column;gap:13px}
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:2px}
+.section-head h2{font-size:18px;font-weight:650;display:flex;align-items:center;gap:10px;flex-wrap:wrap;letter-spacing:.01em}
+.section-desc{font-size:12.5px;color:var(--muted);line-height:1.6;max-width:720px}
+.badge{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+  font-size:11px;font-weight:500;white-space:nowrap;border:1px solid transparent;letter-spacing:.01em;
+}
+.badge-blue{color:#9fd2ff;background:rgba(100,181,246,.1);border-color:rgba(100,181,246,.26)}
+.badge-purple{color:#d7c2ff;background:rgba(149,117,205,.12);border-color:rgba(149,117,205,.3)}
+.badge-amber{color:#ffd699;background:rgba(255,183,77,.1);border-color:rgba(255,183,77,.28)}
+.badge-green{color:#b9e6bd;background:rgba(76,175,80,.1);border-color:rgba(76,175,80,.28)}
+.badge-red{color:#ffc4bf;background:rgba(244,67,54,.1);border-color:rgba(244,67,54,.28)}
+.badge-muted{color:var(--muted);background:rgba(255,255,255,.035);border-color:var(--border-soft)}
+.grid-2-1{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(0,1fr);gap:13px;align-items:stretch}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:stretch}
+.grid-2-1.wide-right{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr)}
+.card{
+  background:linear-gradient(180deg,rgba(17,25,38,.93),rgba(12,19,30,.98));
+  border:1px solid var(--border);border-radius:14px;padding:16px 18px;
+  transition:border-color .2s;min-width:0;
+}
+.card:hover{border-color:rgba(100,181,246,.28)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:11px}
+.card-title{font-size:13.5px;font-weight:600;letter-spacing:.01em}
+.card-sub{font-size:11.5px;color:var(--dim);margin-top:3px;line-height:1.45}
+.card-foot{font-size:11.5px;color:var(--dim);border-top:1px solid var(--border-soft);padding-top:9px;margin-top:9px;line-height:1.55}
+.card-foot strong{color:var(--muted);font-weight:500}
+.chart-svg{display:block;width:100%;height:auto}
+.chart-svg text{font-family:inherit}
+.legend{display:flex;align-items:center;gap:13px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.legend-line{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.legend-note{color:var(--dim);font-size:11px}
+.heat-scale{display:inline-flex;gap:3px;align-items:center}
+.heat-swatch{width:13px;height:10px;border-radius:2px;display:inline-block}
+
+/* ---------- mini stats ---------- */
+.mini-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.mini-stat{
+  background:rgba(10,17,27,.62);border:1px solid rgba(38,54,77,.62);
+  border-radius:10px;padding:10px 12px;min-width:0;
+}
+.mini-label{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-value{font-size:16.5px;font-weight:620;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.mini-sub{font-size:10.5px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- tables & tabs ---------- */
+.table-wrap{overflow-x:auto;margin:0 -2px;border-radius:8px}
+.table-wrap::-webkit-scrollbar{height:8px}
+.table-wrap::-webkit-scrollbar-thumb{background:#24354c;border-radius:99px}
+.table-wrap::-webkit-scrollbar-track{background:transparent}
+table.data-table{width:100%;border-collapse:collapse;font-size:12.3px}
+.data-table th{
+  text-align:left;color:var(--dim);font-weight:500;font-size:11.5px;
+  padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;letter-spacing:.02em;
+}
+.data-table td{
+  padding:9px 10px;border-bottom:1px solid rgba(34,48,68,.5);
+  white-space:nowrap;color:#d5deea;vertical-align:middle;
+}
+.data-table tbody tr:last-child td{border-bottom:none}
+.data-table tbody tr:hover td{background:rgba(100,181,246,.045)}
+.data-table th.num,.data-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.data-table th.sortable{cursor:pointer;user-select:none;transition:color .15s,background .15s}
+.data-table th.sortable:hover{color:#c7d4e3;background:rgba(100,181,246,.05)}
+.data-table th.sortable:focus-visible{outline:2px solid rgba(100,181,246,.45);outline-offset:-2px}
+.th-sort{display:inline-flex;align-items:center;gap:4px}
+.sort-ind{font-size:9px;color:var(--dim);opacity:.5;line-height:1;min-width:8px;text-align:center}
+.data-table th.sort-active{color:#dbeafe}
+.data-table th.sort-active .sort-ind{opacity:1;color:#64b5f6}
+.table-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.table-toolbar-left{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.table-filter{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--dim);white-space:nowrap}
+.table-filter select{padding:5px 27px 5px 9px;font-size:12px;border-radius:7px;background-position:right 8px center;max-width:180px}
+.table-count{font-size:11px;color:var(--dim)}
+.variety-stats{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.stat-chip{display:inline-flex;align-items:baseline;gap:4px;padding:3px 8px;border-radius:999px;border:1px solid var(--border-soft);background:rgba(255,255,255,.025);white-space:nowrap}
+.stat-chip strong{font-weight:600;color:#d5deea;font-variant-numeric:tabular-nums}
+.stat-chip strong.tone-up{color:var(--profit)}
+.stat-chip strong.tone-down{color:var(--loss)}
+.stat-chip strong.tone-flat{color:var(--muted)}
+.data-table td.strong{font-weight:600}
+.data-table .sub-text{color:var(--dim);font-size:11px;margin-left:4px}
+.tab-bar{
+  display:inline-flex;gap:2px;padding:3px;border-radius:9px;
+  background:var(--panel-3);border:1px solid var(--border);
+}
+.tab-btn{
+  border:none;background:transparent;color:var(--muted);cursor:pointer;
+  padding:6px 12px;border-radius:6px;font-size:12px;transition:background .18s,color .18s;
+}
+.tab-btn:hover{color:#c7d4e3}
+.tab-btn.active{background:#1a2b40;color:#dbeafe;box-shadow:inset 0 0 0 1px rgba(100,181,246,.25)}
+.tab-pane{display:none}
+.tab-pane.active{display:block;animation:fadeIn .22s ease both}
+.tag{
+  display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;
+  font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1.5;
+}
+.tag-blue{color:#9fd2ff;background:rgba(100,181,246,.1);border-color:rgba(100,181,246,.24)}
+.tag-purple{color:#d7c2ff;background:rgba(149,117,205,.11);border-color:rgba(149,117,205,.26)}
+.tag-amber{color:#ffd699;background:rgba(255,183,77,.1);border-color:rgba(255,183,77,.25)}
+.tag-green{color:#b9e6bd;background:rgba(76,175,80,.1);border-color:rgba(76,175,80,.25)}
+.tag-red{color:#ffc4bf;background:rgba(244,67,54,.1);border-color:rgba(244,67,54,.24)}
+.tag-muted{color:var(--muted);background:rgba(255,255,255,.035);border-color:var(--border-soft)}
+
+/* ---------- expiry ---------- */
+.expiry-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:11px}
+.expiry-tile{background:rgba(10,17,27,.62);border:1px solid rgba(38,54,77,.62);border-radius:10px;padding:9px 12px}
+.expiry-tile .mini-label{white-space:normal}
+.expiry-tile .mini-value{font-size:15px}
+
+/* ---------- ranking & sources ---------- */
+.rank-list{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.rank-row{display:grid;grid-template-columns:136px minmax(0,1fr) 104px;gap:12px;align-items:center}
+.rank-name{font-size:12.5px;color:#d5deea;display:flex;align-items:baseline;gap:6px;min-width:0}
+.rank-name em{font-style:normal;font-size:10.5px;color:var(--dim);white-space:nowrap}
+.rank-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-track{position:relative;height:8px;border-radius:999px;background:rgba(255,255,255,.04);overflow:hidden}
+.rank-zero{position:absolute;left:36%;top:-2px;bottom:-2px;width:1px;background:#33485f;opacity:.9}
+.rank-fill{position:absolute;top:0;bottom:0;border-radius:999px}
+.rank-fill.pos{background:linear-gradient(90deg,rgba(244,67,54,.62),#f44336)}
+.rank-fill.neg{background:linear-gradient(90deg,rgba(76,175,80,.62),#4caf50)}
+.rank-val{text-align:right;font-size:12.3px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rate-cell{display:inline-flex;align-items:center;gap:8px}
+.rate-bar{display:inline-block;width:52px;height:4px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;flex:none}
+.rate-bar i{display:block;height:100%;border-radius:999px;background:var(--accent);opacity:.9}
+.product-table-wrap{max-height:520px;overflow-y:auto;overflow-x:auto}
+.product-table-wrap thead th{position:sticky;top:0;z-index:2;background:#0f1825}
+.product-table-wrap::-webkit-scrollbar{width:8px;height:8px}
+.product-table-wrap::-webkit-scrollbar-thumb{background:#24354c;border-radius:99px}
+.source-list{display:flex;flex-direction:column;gap:14px;margin-top:4px}
+.source-item{display:flex;flex-direction:column;gap:6px}
+.source-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.source-name{font-size:12.5px;color:#d5deea;display:flex;align-items:center;gap:8px}
+.source-name i{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.source-name em{font-style:normal;color:var(--dim);font-size:10.5px}
+.source-val{font-size:13px;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.source-bar{height:6px;border-radius:999px;background:rgba(255,255,255,.04);overflow:hidden}
+.source-bar i{display:block;height:100%;border-radius:999px;opacity:.85}
+.source-total{
+  margin-top:14px;padding-top:11px;border-top:1px solid var(--border-soft);
+  display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;color:var(--muted);
+}
+.source-total strong{font-size:14px;font-variant-numeric:tabular-nums}
+.source-total strong.tone-up{color:var(--profit)}
+.source-total strong.tone-down{color:var(--loss)}
+
+/* ---------- calendar ---------- */
+.cal-head{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.cal-head span{font-size:10.5px;color:var(--dim);text-align:center;padding:2px 0}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal-cell{
+  min-height:52px;border-radius:7px;padding:5px 6px 4px;
+  display:flex;flex-direction:column;justify-content:space-between;
+  background:rgba(255,255,255,.028);border:1px solid rgba(255,255,255,.035);
+  position:relative;overflow:hidden;
+}
+.cal-day{font-size:10px;color:rgba(255,255,255,.5);line-height:1}
+.cal-val{font-size:10px;font-weight:600;text-align:right;line-height:1.2;color:rgba(255,255,255,.92);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.cal-weekend{background:rgba(255,255,255,.012);opacity:.5}
+.cal-future{opacity:.3;border-style:dashed}
+.cal-weekend .cal-val{display:none}
+
+/* ---------- greeks ---------- */
+.greek-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.greek-card{
+  background:rgba(10,17,27,.68);border:1px solid rgba(38,54,77,.66);
+  border-radius:11px;padding:11px 12px;display:flex;flex-direction:column;gap:3px;min-width:0;
+}
+.greek-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.greek-head span:first-child{font-size:12px;color:var(--muted)}
+.greek-head span:last-child{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.greek-body{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
+.greek-value{font-size:19px;font-weight:620;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.spark{width:92px;height:36px;flex:none;overflow:visible}
+
+/* ---------- notes ---------- */
+.quality-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.quality-item{
+  background:rgba(10,17,27,.62);border:1px solid rgba(38,54,77,.62);
+  border-radius:10px;padding:10px 12px;min-width:0;
+}
+.quality-item .q-label{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quality-item .q-value{font-size:14px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.quality-item .q-sub{font-size:10.5px;color:var(--dim);margin-top:3px;line-height:1.4}
+.note-list{display:flex;flex-direction:column;gap:8px}
+.note-item{
+  display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border-radius:9px;
+  background:rgba(10,17,27,.5);border:1px solid rgba(38,54,77,.5);
+}
+.note-item .tag{flex:none;margin-top:1px}
+.note-text{font-size:12.2px;color:#cbd6e3;line-height:1.55}
+.note-date{font-size:10.5px;color:var(--dim);margin-right:6px}
+.rule-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.rule-chip{
+  font-size:11.5px;color:var(--muted);padding:5px 9px;border-radius:7px;
+  background:rgba(255,255,255,.025);border:1px solid var(--border-soft);
+}
+.footer{
+  border-top:1px solid var(--border);padding-top:16px;margin-top:4px;
+  display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  font-size:11.5px;color:var(--dim);line-height:1.6;
+}
+.footer a{color:#8fc9f7;text-decoration:none}
+.footer a:hover{text-decoration:underline}
+
+/* ---------- responsive ---------- */
+@media (max-width:1120px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-2-1,.grid-2,.grid-2-1.wide-right{grid-template-columns:minmax(0,1fr)}
+  .mini-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .greek-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:760px){
+  .topbar-inner,.subbar{padding-left:14px;padding-right:14px}
+  .page{padding:16px 14px 32px}
+  .controls{width:100%;gap:10px}
+  .control{flex:1 1 auto}
+  select{max-width:100%;width:100%}
+  input[type="date"]{width:100%}
+  .range-controls{width:100%}
+  .range-controls .control{flex:1 1 130px}
+  .range-controls .range-error{flex-basis:100%;white-space:normal}
+  .segmented{flex:none}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi-value{font-size:20px}
+  .mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .expiry-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quality-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .greek-grid{grid-template-columns:repeat(1,minmax(0,1fr))}
+  .rank-row{grid-template-columns:92px minmax(0,1fr) 92px;gap:8px}
+  .rank-name em{display:none}
+  .cal-cell{min-height:46px;padding:4px 4px 3px}
+  .cal-val{font-size:9px}
+  .legend{font-size:11px}
+  .chart-svg{min-width:0}
+  .spark{width:76px}
+  .anchor-nav{display:none}
+}
+@media (max-width:480px){
+  .kpi-grid{grid-template-columns:minmax(0,1fr)}
+  .quality-grid{grid-template-columns:minmax(0,1fr)}
+  .brand p{display:none}
+}
+
+/* ---------- auth gate / loading / errors ---------- */
+.auth-gate{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:radial-gradient(900px 500px at 30% 10%,rgba(100,181,246,.12),transparent 60%),#0a0e14;}
+body.authed .auth-gate{display:none}
+body:not(.authed) .topbar,body:not(.authed) .page{display:none}
+.auth-card{width:min(380px,100%);padding:30px 28px 26px;border-radius:16px;border:1px solid var(--border);
+  background:linear-gradient(180deg,rgba(21,30,44,.96),rgba(13,20,31,.98));box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center}
+.auth-card .brand-mark{margin:0 auto 14px;width:44px;height:44px;border-radius:12px}
+.auth-card h2{font-size:19px;font-weight:650;letter-spacing:.02em}
+.auth-card > p{font-size:12px;color:var(--dim);margin-top:6px}
+.auth-form{display:flex;flex-direction:column;gap:13px;margin-top:22px;text-align:left}
+.auth-form label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.auth-form input{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;color:var(--text);
+  padding:10px 12px;font-size:13px;outline:none;font-family:inherit;transition:border-color .18s,box-shadow .18s}
+.auth-form input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(100,181,246,.12)}
+.auth-form button{margin-top:4px;background:linear-gradient(180deg,#2b6cb0,#1f4f8a);border:1px solid rgba(100,181,246,.4);
+  color:#eaf4ff;border-radius:8px;padding:10px 14px;font-size:13.5px;font-weight:600;cursor:pointer;transition:filter .18s}
+.auth-form button:hover{filter:brightness(1.1)}
+.auth-form button:disabled{opacity:.6;cursor:wait}
+.auth-error{min-height:16px;font-size:12px;color:#ff8a80;text-align:center}
+.loading-bar{position:fixed;left:0;top:0;height:2px;width:0;z-index:300;background:linear-gradient(90deg,#64b5f6,#4dd0e1);
+  box-shadow:0 0 10px rgba(100,181,246,.7);opacity:0;transition:opacity .2s}
+body.loading .loading-bar{opacity:1;width:70%;animation:loadingSlide 1.2s ease-in-out infinite}
+@keyframes loadingSlide{0%{margin-left:-70%}100%{margin-left:100%}}
+.error-banner{border:1px solid rgba(255,138,128,.4);background:rgba(244,67,54,.1);color:#ffc4bf;
+  border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.55}
+.error-banner[hidden]{display:none}
+.empty-state{padding:38px 14px;text-align:center;color:var(--dim);font-size:13px;line-height:1.6;
+  border:1px dashed var(--border-soft);border-radius:10px;background:rgba(10,17,27,.35)}
+.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top-link{text-decoration:none}
+.top-btn{cursor:pointer;font-family:inherit}
+.top-btn:hover,.top-link:hover{border-color:rgba(100,181,246,.45);color:var(--text)}
+.control select:disabled,input[type="date"]:disabled{opacity:.55;cursor:not-allowed}
+.kpi-card.empty .kpi-value{color:var(--dim)}
+
+
+.rank-group-label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);letter-spacing:.03em;margin:7px 0 2px;white-space:nowrap}
+.rank-group-label:first-child{margin-top:0}
+.rank-group-label::after{content:'';height:1px;flex:1;background:var(--border-soft)}
+.rank-group-label.win{color:#ff8a80}
+.rank-group-label.loss{color:#81c784}
+
+
+.rank-chart-wrap{position:relative}
+.rank-chart-scroll{overflow-x:auto;overflow-y:hidden}
+.rank-chart-svg{min-width:700px}
+.rank-hit{cursor:pointer}
+.chart-tooltip{position:absolute;z-index:9;pointer-events:none;background:rgba(12,19,30,.97);border:1px solid var(--border);
+  border-radius:9px;padding:8px 12px;box-shadow:0 10px 28px rgba(0,0,0,.42);transform:translate(-50%,-100%);white-space:nowrap}
+.chart-tooltip[hidden]{display:none}
+.chart-tooltip .tip-name{font-size:12.5px;font-weight:600;color:var(--text);letter-spacing:.02em}
+.chart-tooltip .tip-val{font-size:14px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.chart-tooltip .tip-row{display:flex;justify-content:space-between;gap:16px;font-size:11.5px;color:var(--muted);line-height:1.75}
+.chart-tooltip .tip-row strong{color:#dbeafe;font-weight:600;font-variant-numeric:tabular-nums}
+.metric-chart-svg{min-width:720px}
+.metric-hit{cursor:pointer}
+.metric-chart-block{margin-top:8px}
+.metric-chart-block:first-of-type{margin-top:2px}
+.metric-chart-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.metric-chart-head > span:first-child{font-size:12.5px;font-weight:600;color:#d5deea}
+.metric-chart-hint{font-size:10.5px;color:var(--dim)}
+
+
+/* ---------- expandable episode detail ---------- */
+.expandable-row{cursor:pointer;outline:none}
+.expandable-row:hover td{background:rgba(100,181,246,.06)}
+.expandable-row.open td{background:rgba(100,181,246,.075)}
+.expandable-row:focus-visible td{box-shadow:inset 0 0 0 1px rgba(100,181,246,.4)}
+.expand-caret{display:inline-block;width:13px;margin-right:4px;color:var(--dim);font-size:10px;transition:transform .16s ease;transform-origin:50% 50%}
+.expandable-row.open .expand-caret{transform:rotate(90deg);color:var(--accent)}
+.episode-detail-row td{padding:0!important;background:#0c1320!important;border-bottom:1px solid var(--border)!important;white-space:normal!important;min-width:0}
+.episode-detail-row:hover td{background:#0c1320!important}
+.episode-detail-panel{padding:14px 16px 16px;background:linear-gradient(180deg,rgba(13,21,33,.98),rgba(9,15,24,.98));border-left:2px solid rgba(100,181,246,.4)}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.detail-title{font-size:13px;font-weight:600;color:#dbeafe}
+.detail-sub{font-size:11.5px;color:var(--dim);margin-left:8px;font-weight:400}
+.detail-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.detail-stat{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border:1px solid var(--border-soft);border-radius:8px;background:rgba(255,255,255,.025);min-width:118px}
+.detail-stat span{font-size:10.5px;color:var(--dim)}
+.detail-stat strong{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.detail-eq{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+.detail-eq strong{font-size:15px;margin-left:4px;font-variant-numeric:tabular-nums}
+.detail-section-title{font-size:11.5px;color:#8fb3d6;letter-spacing:.04em;margin:14px 0 7px;font-weight:600}
+.detail-table{font-size:11.5px}
+.detail-table th{padding:7px 8px;font-size:10.8px;background:rgba(15,24,37,.6)}
+.detail-table td{padding:7px 8px;font-size:11.5px}
+.detail-table td.mono{font-variant-numeric:tabular-nums;color:#b9c8da;white-space:nowrap}
+.detail-expiry{border:1px solid var(--border-soft);border-radius:8px;padding:9px 11px;background:rgba(255,255,255,.02);margin-bottom:8px}
+.detail-expiry-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.detail-expiry-net{margin-left:auto;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.detail-line{font-size:11.5px;line-height:1.75;color:#cbd6e3}
+.detail-line strong{font-variant-numeric:tabular-nums}
+.muted{color:var(--dim)}
+@media (max-width:760px){
+  .detail-eq{margin-left:0;width:100%}
+  .detail-sub{display:block;margin-left:0;margin-top:3px}
+}
+
+
+/* ---------- pagination ---------- */
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:11px;font-size:12px;color:var(--muted)}
+.pager:empty{display:none}
+.pager-info{font-size:11.5px;color:var(--dim)}
+.pager-btns{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.pager-btn{
+  background:var(--panel-3);border:1px solid var(--border);color:var(--muted);
+  border-radius:6px;padding:4px 9px;font-size:11.5px;cursor:pointer;font-family:inherit;
+  transition:background .15s,border-color .15s,color .15s;line-height:1.4;
+}
+.pager-btn:hover:not(:disabled){color:#dbeafe;border-color:rgba(100,181,246,.45);background:#152235}
+.pager-btn.active{background:#1a2b40;color:#dbeafe;border-color:rgba(100,181,246,.4);font-weight:600}
+.pager-btn:disabled{opacity:.35;cursor:not-allowed}
+.pager-ellipsis{color:var(--dim);padding:0 2px;font-size:11px}
+
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="21" height="21" viewBox="0 0 21 21" fill="none">
+          <path d="M2.5 15.5L7.2 10.6L10.6 13.2L18.2 5.2" stroke="#64b5f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M14.2 5.2H18.2V9.2" stroke="#64b5f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="7.2" cy="10.6" r="1.35" fill="#9fd2ff"/>
+          <circle cx="10.6" cy="13.2" r="1.35" fill="#9fd2ff"/>
+        </svg>
+      </div>
+      <div>
+        <h1>账户分析看板</h1>
+        <p>周度 · 月度 · 年度 · 自定义时间范围</p>
+      </div>
+    </div>
+    <div class="controls">
+      <label class="control">
+        <span>账户</span>
+        <select id="accountSelect" aria-label="选择账户"></select>
+      </label>
+      <div class="segmented" id="dimTabs" role="tablist" aria-label="统计维度">
+        <button type="button" data-dim="week" class="active" role="tab">周度</button>
+        <button type="button" data-dim="month" role="tab">月度</button>
+        <button type="button" data-dim="year" role="tab">年度</button>
+        <button type="button" data-dim="custom" role="tab">自定义</button>
+      </div>
+      <label class="control" id="periodControl">
+        <span>周期</span>
+        <select id="periodSelect" aria-label="选择周期"></select>
+      </label>
+      <div class="segmented" id="sourceTabs" role="tablist" aria-label="数据源">
+        <button type="button" data-source="csv" class="active" role="tab" title="每日收盘后导入的 CSV 数据（data/账户/日期/）">CSV 数据</button>
+        <button type="button" data-source="report" role="tab" title="交易软件导出的 DATA.js 数据（沿用相同统计逻辑）">交易软件导出</button>
+      </div>
+      <div class="range-controls" id="rangeControls" hidden>
+        <label class="control">
+          <span>开始</span>
+          <input type="date" id="startDate" value="2026-11-16" min="2026-01-07" max="2026-12-15" aria-label="开始日期">
+        </label>
+        <span class="range-sep">–</span>
+        <label class="control">
+          <span>结束</span>
+          <input type="date" id="endDate" value="2026-12-15" min="2026-01-07" max="2026-12-15" aria-label="结束日期">
+        </label>
+        <span class="range-error" id="rangeError" role="alert"></span>
+      </div>
+    </div>
+  </div>
+  <div class="subbar">
+    <nav class="anchor-nav" aria-label="页面导航">
+      <a href="#overview">总览</a>
+      <a href="#commodity">商品期权</a>
+      <a href="#index">股指期权</a>
+      <a href="#attribution">盈亏归因</a>
+      <a href="#risk">风险与资金</a>
+      <a href="#notes">数据说明</a>
+    </nav>
+    <div class="top-actions">
+      <span class="chip" id="dataBadge">数据加载中…</span>
+      <a class="chip top-link" href="/">持仓分析</a>
+      <button type="button" class="chip top-btn" id="refreshBtn">刷新数据</button>
+      <button type="button" class="chip top-btn" id="logoutBtn">退出</button>
+    </div>
+  </div>
+</header>
+
+<div class="loading-bar" id="loadingBar" aria-hidden="true"></div>
+<div class="auth-gate" id="authGate">
+  <div class="auth-card">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 21 21" fill="none">
+        <path d="M2.5 15.5L7.2 10.6L10.6 13.2L18.2 5.2" stroke="#64b5f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M14.2 5.2H18.2V9.2" stroke="#64b5f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="7.2" cy="10.6" r="1.35" fill="#9fd2ff"/>
+        <circle cx="10.6" cy="13.2" r="1.35" fill="#9fd2ff"/>
+      </svg>
+    </div>
+    <h2>账户分析看板</h2>
+    <p>使用交易记录与持仓分析系统的账号登录</p>
+    <form id="authForm" class="auth-form">
+      <label>用户名<input type="text" id="authUsername" autocomplete="username" required></label>
+      <label>密码<input type="password" id="authPassword" autocomplete="current-password" required></label>
+      <button type="submit" id="authSubmit">登录</button>
+      <div class="auth-error" id="authError"></div>
+    </form>
+  </div>
+</div>
+
+<main class="page">
+  <div class="error-banner" id="errorBanner" role="alert" hidden></div>
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">Account Analytics / Overview</p>
+      <h2 id="viewTitle">周度账户总览</h2>
+      <p class="intro-desc" id="viewDesc">—</p>
+    </div>
+    <div class="meta-chips">
+      <span class="chip" id="accountMetaChip">公司账户</span>
+      <span class="chip accent" id="periodChip">周度</span>
+    </div>
+  </section>
+
+  <section id="overview" class="section">
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="grid-2-1">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">权益曲线与回撤</div>
+            <div class="card-sub" id="equitySub">账户净值（含期权市值，期初 = 1.0000，剔除出入金影响）· 日终快照 · 下图：相对前期峰值的回撤</div>
+          </div>
+          <div class="legend">
+            <span><i class="legend-line" style="background:#64b5f6"></i>账户净值</span>
+            <span><i class="legend-line" style="background:#ff8a65"></i>回撤</span>
+          </div>
+        </div>
+        <div id="equityChart"></div>
+        <div id="drawdownChart"></div>
+        <div class="card-foot" id="equityFoot"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" id="returnsTitle">周期收益</div>
+            <div class="card-sub" id="returnsSub">—</div>
+          </div>
+        </div>
+        <div id="returnsChart"></div>
+        <div class="legend" id="returnsLegend" style="margin-top:8px"></div>
+        <div class="card-foot" id="returnsFoot">收益按时间加权口径展示。</div>
+      </article>
+    </div>
+  </section>
+
+  <section id="commodity" class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Trading Statistics / 01</p>
+        <h2>商品期权 <span class="badge badge-blue">回合口径 · 持仓从有到归零</span></h2>
+      </div>
+      <p class="section-desc">同一标的（含月份）全部期权合约多空手数归零即为一回合；价差多腿合并，按结束日归属周期；到期行权自对冲按到期最大获利计入回合。</p>
+    </div>
+
+    <article class="card">
+      <div class="mini-grid" id="commStats"></div>
+    </article>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">累计已实现盈亏</div>
+            <div class="card-sub">按已平回合顺序累计 · 期末为回合净盈亏合计</div>
+          </div>
+        </div>
+        <div id="commCumChart"></div>
+        <div class="card-foot" id="commCumFoot"></div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">回合盈亏分布</div>
+            <div class="card-sub">中央 ±1万内每柱 ¥1,000 · 超出 ±1万自动按更大区间分开显示 · 绿柱亏损 / 红柱盈利 · 虚线标出盈亏中位数与平均数</div>
+          </div>
+        </div>
+        <div id="commHistChart"></div>
+        <div class="card-foot" id="commHistFoot"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">回合明细</div>
+          <div class="card-sub">点击任意回合展开查看整笔交易过程 · 支持品种筛选与列头排序 · 分页显示（每页 20 条）</div>
+        </div>
+        <span class="badge badge-muted">点击行展开 · 共 <span id="commTotalCount">0</span> 回合</span>
+      </div>
+      <div class="table-toolbar">
+        <div class="table-toolbar-left">
+          <label class="table-filter"><span>品种</span><select id="commProductFilter" aria-label="筛选商品期权品种"><option value="">全部品种</option></select></label>
+          <span class="table-count" id="commFilterInfo"></span>
+          <span class="variety-stats" id="commVarietyStats"></span>
+        </div>
+        <span class="table-count">点击列头排序</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="commTable">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort-key="product" tabindex="0" title="点击排序"><span class="th-sort"><span>标的</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="start" tabindex="0" title="点击排序"><span class="th-sort"><span>开仓日</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="end" tabindex="0" title="点击排序"><span class="th-sort"><span>结束日</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="legs" tabindex="0" title="点击排序"><span class="th-sort"><span>腿数</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="fee" tabindex="0" title="点击排序"><span class="th-sort"><span>手续费</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="pnl" tabindex="0" title="点击排序"><span class="th-sort"><span>净盈亏</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="days" tabindex="0" title="点击排序"><span class="th-sort"><span>持仓天数</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="note" tabindex="0" title="点击排序"><span class="th-sort"><span>备注</span><span class="sort-ind"></span></span></th>
+            </tr>
+          </thead>
+          <tbody id="commTableBody"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="commPager"></div>
+    </article>
+  </section>
+
+  <section id="index" class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Trading Statistics / 02</p>
+        <h2>股指期权 <span class="badge badge-purple">每笔平仓成交 · 分开统计</span></h2>
+      </div>
+      <p class="section-desc">每笔平仓成交（含平今）为一个样本；开仓仅用于配对与分摊成本；不区分策略类型，不按对冲周期切分。到期 / 行权持仓单列为到期结算。</p>
+    </div>
+
+    <article class="card">
+      <div class="mini-grid" id="stockStats"></div>
+    </article>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">累计已实现盈亏</div>
+            <div class="card-sub">按每笔平仓单子顺序累计 · 净额已扣手续费</div>
+          </div>
+        </div>
+        <div id="stockCumChart"></div>
+        <div class="card-foot" id="stockCumFoot"></div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">单笔盈亏分布</div>
+            <div class="card-sub">中央 ±1万内每柱 ¥1,000 · 超出 ±1万自动按更大区间分开显示 · 绿柱亏损 / 红柱盈利 · 虚线标出盈亏中位数与平均数</div>
+          </div>
+        </div>
+        <div id="stockHistChart"></div>
+        <div class="card-foot" id="stockHistFoot"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">明细与到期结算</div>
+          <div class="card-sub">平仓单子明细与到期 / 行权自对冲结算分开展示</div>
+        </div>
+        <div class="tab-bar" role="tablist" aria-label="股指明细切换">
+          <button type="button" class="tab-btn active" data-tab="pane-orders" role="tab">单子明细</button>
+          <button type="button" class="tab-btn" data-tab="pane-expiry" role="tab">到期结算</button>
+        </div>
+      </div>
+
+      <div class="tab-pane active" id="pane-orders">
+        <div class="table-toolbar">
+          <div class="table-toolbar-left">
+            <label class="table-filter"><span>品种</span><select id="stockProductFilter" aria-label="筛选股指期权品种"><option value="">全部品种</option></select></label>
+            <span class="table-count" id="stockFilterInfo"></span>
+            <span class="variety-stats" id="stockVarietyStats"></span>
+          </div>
+          <span class="table-count">点击列头排序</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="stockTable">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort-key="date" tabindex="0" title="点击排序"><span class="th-sort"><span>平仓日</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="contract" tabindex="0" title="点击排序"><span class="th-sort"><span>合约</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="dir" tabindex="0" title="点击排序"><span class="th-sort"><span>方向</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="qty" tabindex="0" title="点击排序"><span class="th-sort"><span>手数</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="open" tabindex="0" title="点击排序"><span class="th-sort"><span>开仓均价</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="close" tabindex="0" title="点击排序"><span class="th-sort"><span>平仓均价</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="gross" tabindex="0" title="点击排序"><span class="th-sort"><span>平仓盈亏(逐笔)</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="fee" tabindex="0" title="点击排序"><span class="th-sort"><span>手续费</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="net" tabindex="0" title="点击排序"><span class="th-sort"><span>净盈亏</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="result" tabindex="0" title="点击排序"><span class="th-sort"><span>结果</span><span class="sort-ind"></span></span></th>
+              </tr>
+            </thead>
+            <tbody id="stockTableBody"></tbody>
+          </table>
+        </div>
+        <div class="pager" id="stockPager"></div>
+        <div class="card-foot">样本 = 每笔平仓成交；净盈亏 = 平仓盈亏(逐笔) − 平仓手续费 − 分摊开仓手续费。共 <span id="stockTotalCount">0</span> 笔单子，支持品种筛选与列头排序，分页显示（每页 20 笔）。</div>
+      </div>
+
+      <div class="tab-pane" id="pane-expiry">
+        <div class="expiry-summary" id="expirySummary"></div>
+        <div class="table-wrap">
+          <table class="data-table" id="expiryTable">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort-key="market" tabindex="0" title="点击排序"><span class="th-sort"><span>市场</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="date" tabindex="0" title="点击排序"><span class="th-sort"><span>到期日</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="legs" tabindex="0" title="点击排序"><span class="th-sort"><span>价差腿 / 持仓</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="lots" tabindex="0" title="点击排序"><span class="th-sort"><span>手数</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="method" tabindex="0" title="点击排序"><span class="th-sort"><span>计算方式</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="gross" tabindex="0" title="点击排序"><span class="th-sort"><span>毛行权收益</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="premium" tabindex="0" title="点击排序"><span class="th-sort"><span>净权利金成本</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="net" tabindex="0" title="点击排序"><span class="th-sort"><span>到期净盈亏</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="check" tabindex="0" title="点击排序"><span class="th-sort"><span>浮动盈亏校验</span><span class="sort-ind"></span></span></th>
+                <th class="num sortable" data-sort-key="diff" tabindex="0" title="点击排序"><span class="th-sort"><span>差异</span><span class="sort-ind"></span></span></th>
+                <th class="sortable" data-sort-key="bucket" tabindex="0" title="点击排序"><span class="th-sort"><span>处理</span><span class="sort-ind"></span></span></th>
+              </tr>
+            </thead>
+            <tbody id="expiryTableBody"></tbody>
+          </table>
+        </div>
+        <div class="card-foot">到期最大获利 = 行权价差 × 合约乘数 × 手数 − 净权利金成本（两腿均实值、数量匹配时）；未配对腿使用到期日浮动盈亏。商品到期腿计入所属回合；股指到期 / 行权单列，不混入每笔单子胜率。点击列头排序。</div>
+      </div>
+    </article>
+  </section>
+
+  <section id="attribution" class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Attribution / 03</p>
+        <h2>盈亏归因与品种统计</h2>
+      </div>
+      <p class="section-desc">按品种汇总盈亏排行与各品种胜率、盈亏比；同一品种的商品期权与期货盈亏合并统计，期货不进入期权 KPI 样本。</p>
+    </div>
+
+    <div class="grid-2-1">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">品种盈亏排行</div>
+            <div class="card-sub" id="rankSub">红色盈利 · 绿色亏损 · 悬停查看盈亏金额</div>
+          </div>
+        </div>
+        <div class="rank-chart-wrap">
+          <div class="rank-chart-scroll" id="rankBars"></div>
+          <div class="chart-tooltip" id="rankTooltip" hidden></div>
+        </div>
+        <div class="card-foot" id="rankFoot">同一品种的商品期权与期货盈亏合并统计；横轴为品种代码，悬停柱状图查看具体盈亏金额。</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">盈亏来源拆分</div>
+            <div class="card-sub">各项合计 = 区间净盈亏（交易净额已含手续费）</div>
+          </div>
+        </div>
+        <div class="source-list" id="sourceList"></div>
+        <div class="source-total">
+          <span>合计 ≈ 区间净盈亏</span>
+          <strong id="sourceTotal" class="num">—</strong>
+        </div>
+        <div class="card-foot" id="sourceFoot"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">各品种胜率与盈亏比</div>
+          <div class="card-sub">同一品种合并统计（商品期权回合 / 股指期权单子 / 期货平仓单） · 标签表示样本口径</div>
+        </div>
+        <span class="badge badge-muted">默认按净盈亏降序 · 点击列头排序 · 期货不计入期权 KPI 样本</span>
+      </div>
+      <div class="table-wrap product-table-wrap">
+        <table class="data-table" id="productStatsTable">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort-key="name" tabindex="0" title="点击排序"><span class="th-sort"><span>品种</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="basis" tabindex="0" title="点击排序"><span class="th-sort"><span>类别 / 口径</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="n" tabindex="0" title="点击排序"><span class="th-sort"><span>样本数</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="winRate" tabindex="0" title="点击排序"><span class="th-sort"><span>胜率</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="payoff" tabindex="0" title="点击排序"><span class="th-sort"><span>盈亏比</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="pf" tabindex="0" title="点击排序"><span class="th-sort"><span>Profit Factor</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="avgWin" tabindex="0" title="点击排序"><span class="th-sort"><span>平均盈利</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="avgLoss" tabindex="0" title="点击排序"><span class="th-sort"><span>平均亏损</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="net" tabindex="0" title="点击排序"><span class="th-sort"><span>净盈亏</span><span class="sort-ind"></span></span></th>
+            </tr>
+          </thead>
+          <tbody id="productStatsBody"></tbody>
+        </table>
+      </div>
+      <div class="card-foot">胜率 = 净盈亏 &gt; 0 的样本数 / 样本总数；盈亏比 = 平均盈利 / 平均亏损；Profit Factor = 总盈利 / 总亏损。同一品种的商品期权回合、股指期权平仓单与期货平仓单样本合并计算，标签显示样本口径（「合并口径」表示同时包含期权与期货样本，悬停可查看构成）；期货不计入上方期权 KPI 样本。</div>
+    </article>
+
+    <article class="card" id="product-metric-card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">各品种胜率与盈亏比对比图</div>
+          <div class="card-sub">独立对比图表 · 全部品种按相同顺序排列（上图胜率、下图盈亏比）· 悬停查看样本数、胜率、盈亏比与净盈亏</div>
+        </div>
+        <label class="table-filter"><span>排序</span>
+          <select id="productChartSort" aria-label="品种图表排序">
+            <option value="winRate">按胜率降序</option>
+            <option value="payoff">按盈亏比降序</option>
+            <option value="net">按净盈亏降序</option>
+            <option value="name">按品种代码</option>
+          </select>
+        </label>
+      </div>
+      <div class="metric-chart-block">
+        <div class="metric-chart-head">
+          <span>各品种胜率</span>
+          <span class="metric-chart-hint">单位：% · 虚线为 50% 胜率参考线</span>
+        </div>
+        <div class="rank-chart-wrap">
+          <div class="rank-chart-scroll" id="productWinChart"></div>
+          <div class="chart-tooltip" id="productWinTooltip" hidden></div>
+        </div>
+      </div>
+      <div class="metric-chart-block">
+        <div class="metric-chart-head">
+          <span>各品种盈亏比</span>
+          <span class="metric-chart-hint">平均盈利 / 平均亏损 · 虚线为 1.0 盈亏平衡线；无亏损样本显示 ∞</span>
+        </div>
+        <div class="rank-chart-wrap">
+          <div class="rank-chart-scroll" id="productPayoffChart"></div>
+          <div class="chart-tooltip" id="productPayoffTooltip" hidden></div>
+        </div>
+      </div>
+      <div class="card-foot" id="productMetricFoot"></div>
+    </article>
+  </section>
+
+  <section id="risk" class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Risk &amp; Funding / 04</p>
+        <h2>风险与资金</h2>
+      </div>
+      <p class="section-desc">资金占用、风险度、权利金收支与期权希腊字母敞口（Greeks 为可选项，基于每日持仓敏感度快照）。</p>
+    </div>
+
+    <article class="card">
+      <div class="mini-grid" id="riskStats"></div>
+    </article>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">风险度与保证金占用</div>
+            <div class="card-sub">风险度%（含期权）与保证金占用率 · 单位：%</div>
+          </div>
+        </div>
+        <div id="riskChart"></div>
+        <div class="legend" id="riskLegend" style="margin-top:8px"></div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">权利金收入 / 支出</div>
+            <div class="card-sub">区间内各阶段权利金现金流 · 单位：元</div>
+          </div>
+        </div>
+        <div id="premiumChart"></div>
+        <div class="legend" id="premiumLegend" style="margin-top:8px"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">期权敞口（日终，可选）</div>
+          <div class="card-sub">取区间内最近有快照交易日的持仓敏感度汇总 · 右侧为近期变化小图</div>
+        </div>
+        <span class="badge badge-muted">数据源：持仓敏感度.csv</span>
+      </div>
+      <div class="greek-grid" id="greekGrid"></div>
+    </article>
+  </section>
+
+  <section id="notes" class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Data Quality / 05</p>
+        <h2>数据说明与异常提示</h2>
+      </div>
+      <p class="section-desc">所有统计数字都附带口径与数据质量提示；异常记录只提示与单独标记，不静默进入胜率。</p>
+    </div>
+
+    <div class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">数据覆盖与质量</div>
+            <div class="card-sub">按当前账户与周期展示</div>
+          </div>
+        </div>
+        <div class="quality-grid" id="qualityGrid"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">异常与处理提示</div>
+            <div class="card-sub">支持 CSV 数据源 / 交易软件导出数据源切换 · 异常仅提示不静默计入</div>
+          </div>
+        </div>
+        <div class="note-list" id="noteList"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head" style="margin-bottom:0">
+        <div>
+          <div class="card-title">口径约定</div>
+          <div class="card-sub">与方案文档 <a href="ACCOUNT_ANALYSIS_PLAN.md" style="color:#8fc9f7;text-decoration:none">ACCOUNT_ANALYSIS_PLAN.md</a> 保持一致</div>
+        </div>
+      </div>
+      <div class="rule-chips">
+        <span class="rule-chip">盈亏字段：平仓盈亏(逐笔)</span>
+        <span class="rule-chip">净值基准：动态权益(含 期权)</span>
+        <span class="rule-chip">出入金：入金金额 / 出金金额按日</span>
+        <span class="rule-chip">商品期权：持仓从有到归零为一回合</span>
+        <span class="rule-chip">股指期权：每笔平仓成交为一样本</span>
+        <span class="rule-chip">到期 / 行权自对冲：到期最大获利</span>
+        <span class="rule-chip">期货成交：归入品种统计，不计入期权样本</span>
+        <span class="rule-chip">不区分策略类型 · 不按策略人工标注</span>
+        <span class="rule-chip">回合 / 单子按结束（平仓）日归属周 / 月 / 年</span>
+      </div>
+    </article>
+  </section>
+
+  <footer class="footer">
+    <span>账户分析看板 · 权益口径：含期权市值 · 数据来源：每日 CSV 或交易软件导出 DATA.js</span>
+    <span>方案文档：<a href="ACCOUNT_ANALYSIS_PLAN.md">ACCOUNT_ANALYSIS_PLAN.md</a></span>
+  </footer>
+</main>
+
+<script src="js/account-analysis.js?v=20261222k"></script>
+</body>
+</html>
