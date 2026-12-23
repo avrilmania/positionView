@@ -814,11 +814,12 @@ class EpisodeKlineService:
             account=account, episode=episode, episodes=episodes, same_episodes=same_episodes,
             current_actions=current_actions, scope=scope, retry=bool(retry),
             exchange=exchange, instrument_id=instrument_id, underlying=underlying,
-            source=src,
+            source=src, position_greeks_by_date=history.get('position_greeks_by_date') or {},
         )
 
     def _build_episode_kline(self, account, episode, episodes, same_episodes, current_actions,
-                             scope, retry, exchange, instrument_id, underlying, source):
+                             scope, retry, exchange, instrument_id, underlying, source,
+                             position_greeks_by_date=None):
         eid = episode.get('id')
         # 基础参与回合：all 包含同标的所有回合；其余先只含当前回合
         base_episodes = [episode] + (same_episodes if scope == 'all' else [])
@@ -1113,7 +1114,49 @@ class EpisodeKlineService:
         all_episode_ids = sorted({m['episode_id'] for m in markers})
         raw_marker_count = trade_marker_count
 
-        # 波段视角：当前回合按日汇总净开平仓与累计持仓，供前后端简化显示
+        # Delta 现金序列：从每日持仓敏感度 CSV 的 $Delta 得到每个 (合约, 持仓方向) 每手 Delta Cash
+        delta_series = defaultdict(list)
+        for d, greeks in (position_greeks_by_date or {}).items():
+            if not isinstance(greeks, dict):
+                continue
+            for gkey, rec in greeks.items():
+                if not isinstance(rec, dict):
+                    continue
+                per = rec.get('per_lot')
+                if per is None:
+                    qty = rec.get('qty')
+                    per = (rec.get('d_delta', 0.0) / qty) if qty else None
+                if per is not None:
+                    delta_series[gkey].append((d, float(per)))
+        for k in delta_series:
+            delta_series[k].sort(key=lambda x: x[0])
+
+        def _per_lot_delta(code, side, day):
+            arr = delta_series.get((code, side))
+            if not arr:
+                return None
+            for d, per in arr:
+                if d == day:
+                    return per
+            # 取最接近该交易日的敏感度快照（同距离优先取之前日期）
+            return min(arr, key=lambda x: (abs((x[0] - day).days), 0 if x[0] <= day else 1))[1]
+
+        def _delta_cash(pos_map, day):
+            if not pos_map:
+                return 0.0
+            total = 0.0
+            found = False
+            for (code, side), qty in pos_map.items():
+                if qty <= 1e-9:
+                    continue
+                per = _per_lot_delta(code, side, day)
+                if per is None:
+                    continue
+                total += qty * per
+                found = True
+            return total if found else None
+
+        # 波段视角：当前回合按日汇总净开平仓、累计持仓与 Delta Cash 变化
         day_agg = defaultdict(list)
         for m in markers:
             if m.get('is_current'):
@@ -1123,12 +1166,40 @@ class EpisodeKlineService:
         daily_flows = []
         summary_events = []
         cum_qty = 0.0
+        pos_ledger = defaultdict(float)  # (code, side) -> qty
         for day in sorted(day_agg.keys()):
-            ms = day_agg[day]
+            ms = sorted(day_agg[day], key=lambda m: (m.get('actual_datetime') or '', m.get('index') or 0))
+            day_date = _to_date(day)
+            pos_before = {k: v for k, v in pos_ledger.items() if v > 1e-9}
+            lots_before = sum(pos_before.values())
+            delta_before = _delta_cash(pos_before, day_date)
             open_qty = sum(_num(m.get('qty')) for m in ms if m.get('is_open'))
             close_qty = sum(_num(m.get('qty')) for m in ms if not m.get('is_open'))
             expiry_qty = sum(_num(m.get('qty')) for m in ms if m.get('is_expiry'))
             net_qty = open_qty - close_qty
+            for m in ms:
+                code = m.get('contract')
+                if not code:
+                    continue
+                qty = _num(m.get('qty'))
+                if qty <= 0:
+                    continue
+                if m.get('is_open'):
+                    side = m.get('bs')
+                    if side in ('买', '卖'):
+                        pos_ledger[(code, side)] += qty
+                else:
+                    close_side = m.get('bs')
+                    open_side = '买' if close_side == '卖' else '卖'
+                    key = (code, open_side)
+                    pos_ledger[key] = max(0.0, pos_ledger.get(key, 0.0) - qty)
+                    if pos_ledger[key] <= 1e-9:
+                        pos_ledger.pop(key, None)
+            pos_after = {k: v for k, v in pos_ledger.items() if v > 1e-9}
+            lots_after = sum(pos_after.values())
+            delta_after = _delta_cash(pos_after, day_date)
+            delta_change = (delta_after - delta_before) if (delta_before is not None and delta_after is not None) else None
+
             if net_qty > 1e-9:
                 dir_ms = [m for m in ms if m.get('is_open')]
             elif net_qty < -1e-9:
@@ -1143,6 +1214,11 @@ class EpisodeKlineService:
             last_m = dir_ms_sorted[-1]
             before = cum_qty
             after = cum_qty + net_qty
+            delta_fields = {
+                'delta_before': round(delta_before, 2) if delta_before is not None else None,
+                'delta_after': round(delta_after, 2) if delta_after is not None else None,
+                'delta_change': round(delta_change, 2) if delta_change is not None else None,
+            }
             daily_flows.append({
                 'date': day,
                 'open_qty': round(open_qty, 4),
@@ -1151,12 +1227,25 @@ class EpisodeKlineService:
                 'net_qty': round(net_qty, 4),
                 'cum_qty': round(after, 4),
                 'underlying_price': round(px, 6),
+                **delta_fields,
             })
             if abs(net_qty) > 1e-9:
-                if net_qty > 0:
-                    kind = 'open' if before <= 1e-9 else 'add'
+                # 建仓/清仓按期权持仓从无到有/从有到无；其余加/减仓按 Delta Cash 绝对值变化判断：
+                # 做空时负 Delta Cash 变大 = 加仓，负 Delta Cash 变小（绝对值下降）= 减仓；做多反之。
+                if lots_before <= 1e-9 and lots_after > 1e-9:
+                    kind = 'open'
+                elif lots_before > 1e-9 and lots_after <= 1e-9:
+                    kind = 'close'
+                elif delta_before is not None and delta_after is not None:
+                    abs_b, abs_a = abs(delta_before), abs(delta_after)
+                    if abs_a > abs_b + 1.0:
+                        kind = 'add'
+                    elif abs_a < abs_b - 1.0:
+                        kind = 'reduce'
+                    else:
+                        kind = 'add' if net_qty > 0 else 'reduce'
                 else:
-                    kind = 'close' if abs(after) <= 1e-9 else 'reduce'
+                    kind = 'add' if net_qty > 0 else 'reduce'
                 summary_events.append({
                     'date': day,
                     'bar_date': last_m.get('bar_date') or day,
@@ -1173,6 +1262,7 @@ class EpisodeKlineService:
                     'first_datetime': sorted(ms, key=lambda m: (m.get('actual_datetime') or '', m.get('index') or 0))[0].get('datetime'),
                     'contracts_count': len({m.get('contract') for m in ms if m.get('contract')}),
                     'price_source': last_m.get('price_source'),
+                    **delta_fields,
                 })
             cum_qty = after
 

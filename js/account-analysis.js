@@ -1401,7 +1401,7 @@ function renderEpisodeDetailHTML(r){
       '<div><span class="ep-kline-title">标的日线 K 线</span>' +
         '<span class="ep-kline-sub">TradingView 风格 · 无指标 · 滚轮缩放 / 按住拖动 / 双击重置</span></div>' +
       '<div class="ep-kline-controls">' +
-        '<span class="ep-kline-legend ep-kline-legend-summary" title="波段视角：按日净开平仓汇总（跳过净仓位不变的移仓日）"><span class="lg-item"><i class="lg-dot buy"></i>建仓 / 加仓</span><span class="lg-item"><i class="lg-dot exit"></i>减仓 / 清仓</span><span class="lg-item"><i class="lg-strip"></i>底部净持仓(手)</span></span>' +
+        '<span class="ep-kline-legend ep-kline-legend-summary" title="波段视角：红色=做多建仓/加仓，绿色=做空建仓/加仓，蓝色=减仓/清仓（加减仓按 Delta Cash 变化判定）"><span class="lg-item"><i class="lg-dot buy"></i>做多建 / 加</span><span class="lg-item"><i class="lg-dot sell"></i>做空建 / 加</span><span class="lg-item"><i class="lg-dot exit"></i>减仓 / 清仓</span><span class="lg-item"><i class="lg-strip"></i>底部净持仓(手)</span></span>' +
         '<span class="ep-kline-legend ep-kline-legend-detail" title="形状区分 Call/Put，颜色区分买/卖，实心=开仓 / 空心=平仓，紫色六边形=组合/价差" style="display:none"><span class="lg-item"><i class="lg-mark c"></i>C</span><span class="lg-item"><i class="lg-mark p"></i>P</span><span class="lg-item"><i class="lg-dot buy"></i>买</span><span class="lg-item"><i class="lg-dot sell"></i>卖</span><span class="lg-item"><i class="lg-box solid"></i>开</span><span class="lg-item"><i class="lg-box hollow"></i>平</span><span class="lg-item"><i class="lg-combo"></i>组合</span><span class="lg-item"><i class="lg-other"></i>其他回合</span></span>' +
         '<label class="ep-kline-scope-wrap">模式<select class="ep-kline-mode" aria-label="K线显示模式">' +
           '<option value="summary"' + (klineMode === 'summary' ? ' selected' : '') + '>波段视角</option>' +
@@ -1744,7 +1744,7 @@ function updateEpisodeKlineFoot(section, data){
     if(mode === 'summary'){
       const evs = data.summary_events || [];
       const flows = data.daily_flows || [];
-      const notes = ['波段视角：按日净开平仓汇总'];
+      const notes = ['波段视角：加减仓按 Delta Cash 变化判定'];
       notes.push('建仓/加减仓事件 ' + evs.length + ' 个');
       if(flows.length) notes.push('有成交交易日 ' + flows.length + ' 天');
       notes.push('净持仓不变时视为移仓，不单独标记');
@@ -1958,11 +1958,20 @@ function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
     const dt = (e.first_datetime && e.datetime && e.first_datetime !== e.datetime)
       ? (e.first_datetime + ' ~ ' + e.datetime)
       : (e.datetime || e.date || '');
+    const deltaAfter = Number(e.delta_after);
+    const hasDeltaAfter = e.delta_after !== null && e.delta_after !== undefined && isFinite(deltaAfter);
+    const biasTxt = hasDeltaAfter
+      ? (deltaAfter < -1 ? '做空（负 Delta）' : (deltaAfter > 1 ? '做多（正 Delta）' : '近似 Delta 中性'))
+      : '—';
     return '<div class="kt-title">' + escapeHtml(e.date || '') + ' · ' + escapeHtml(kind) + ' ' + fmtPrice(e.qty || 0) + ' 手</div>' +
       '<div class="kt-row"><span>当日开仓</span><strong>' + fmtPrice(e.open_qty || 0) + ' 手</strong></div>' +
       '<div class="kt-row"><span>当日平仓</span><strong>' + fmtPrice(e.close_qty || 0) + ' 手</strong></div>' +
       '<div class="kt-row"><span>净变化</span><strong>' + (net > 0 ? '+' : '') + fmtPrice(net) + ' 手</strong></div>' +
       '<div class="kt-row"><span>持仓变化</span><strong>' + fmtPrice(e.position_before || 0) + ' → ' + fmtPrice(e.position_after || 0) + ' 手</strong></div>' +
+      ((!isNil(e.delta_before) && !isNil(e.delta_after))
+        ? '<div class="kt-row"><span>Delta Cash</span><strong>' + money(e.delta_before, 0) + ' → ' + money(e.delta_after, 0) + '</strong></div>'
+        : '') +
+      (hasDeltaAfter ? '<div class="kt-row"><span>Delta 方向</span><strong>' + biasTxt + '</strong></div>' : '') +
       ((Number(e.expiry_qty) || 0) > 0 ? '<div class="kt-row"><span>其中到期/行权</span><strong>' + fmtPrice(e.expiry_qty) + ' 手</strong></div>' : '') +
       '<div class="kt-row"><span>标的参考价</span><strong>' + fmtKPrice(e.underlying_price) + '</strong></div>' +
       '<div class="kt-row"><span>成交时间</span><strong>' + escapeHtml(dt) + '</strong></div>' +
@@ -2208,7 +2217,17 @@ function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
         if(local < 0 || local >= st.count) return;
         const price = Number(e.underlying_price);
         if(!isFinite(price)) return;
-        const meta = kindMeta[e.kind] || kindMeta.add;
+        const baseMeta = kindMeta[e.kind] || kindMeta.add;
+        const dAfter = Number(e.delta_after);
+        const hasDAfter = e.delta_after !== null && e.delta_after !== undefined && isFinite(dAfter);
+        // 建仓/加仓：做多红色、做空绿色；减仓/清仓保持蓝色
+        let markerColor = baseMeta.color;
+        if(e.kind === 'open' || e.kind === 'add'){
+          if(hasDAfter){
+            markerColor = dAfter < 0 ? '#4caf50' : '#f44336';
+          }
+        }
+        const meta = { text: baseMeta.text, color: markerColor, net: baseMeta.net };
         const cx = xForLocal(local);
         let py = priceToY(price);
         py = Math.max(y0 + 9, Math.min(y1 - 9, py));

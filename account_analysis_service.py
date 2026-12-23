@@ -497,12 +497,44 @@ def _parse_sensitivity(rows):
     return totals if has_any else None
 
 
+def _parse_position_greeks(rows):
+    """逐持仓合约解析 Delta / $Delta，用于回合波段视角的 Delta Cash 加减仓判定。"""
+    if not rows:
+        return {}
+    out = {}
+    for r in rows:
+        code = _clean(_get_val(r, '合约代码'))
+        if not code:
+            continue
+        raw_side = _clean(_get_val(r, '买卖'))
+        if '买' in raw_side:
+            side = '买'
+        elif '卖' in raw_side:
+            side = '卖'
+        else:
+            continue
+        qty = _num(_get_val(r, '总持仓'))
+        d_delta = _num(_get_val(r, '$Delta'))
+        delta = _num(_get_val(r, 'Delta'))
+        if qty is None or qty <= 0 or d_delta is None:
+            continue
+        rec = out.setdefault((code, side), {'d_delta': 0.0, 'qty': 0.0, 'delta': 0.0})
+        rec['d_delta'] += float(d_delta)
+        rec['qty'] += float(qty)
+        if delta is not None:
+            rec['delta'] += float(delta)
+    for rec in out.values():
+        rec['per_lot'] = rec['d_delta'] / rec['qty'] if rec['qty'] > 1e-9 else 0.0
+    return out
+
+
 def _load_day(folder, date_obj):
     files = _find_csv_files(folder)
     day = {
         'date': date_obj,
         'files': {k: os.path.basename(v) for k, v in files.items()},
         'trades': [], 'positions': [], 'fund': None, 'sensitivity': None,
+        'position_greeks': None,
         'has_position_file': 'position' in files,
         'errors': []
     }
@@ -523,7 +555,9 @@ def _load_day(folder, date_obj):
             day['errors'].append(f"资金解析失败: {e}")
     if 'sensitivity' in files:
         try:
-            day['sensitivity'] = _parse_sensitivity(_read_csv(files['sensitivity']))
+            sens_rows = _read_csv(files['sensitivity'])
+            day['sensitivity'] = _parse_sensitivity(sens_rows)
+            day['position_greeks'] = _parse_position_greeks(sens_rows)
         except Exception as e:
             day['errors'].append(f"敏感度解析失败: {e}")
     return day
@@ -1593,6 +1627,7 @@ class AccountAnalysisService:
         fund_by_date = {}
         positions_by_date = {}
         sensitivity_by_date = {}
+        position_greeks_by_date = {}
         all_trades = []
         load_errors = []
         mult_code_votes = defaultdict(lambda: defaultdict(int))
@@ -1615,6 +1650,8 @@ class AccountAnalysisService:
                     p['date'] = dt
             if day['sensitivity'] is not None:
                 sensitivity_by_date[dt] = day['sensitivity']
+            if day.get('position_greeks'):
+                position_greeks_by_date[dt] = day['position_greeks']
             all_trades.extend(day['trades'])
 
         mult_by_code = {}
@@ -1670,13 +1707,14 @@ class AccountAnalysisService:
         return self._assemble_history(
             account, date_dirs, days_by_date, fund_by_date,
             positions_by_date, sensitivity_by_date, all_trades,
-            expiry_events, load_errors, mult_by_code, mult_by_product
+            expiry_events, load_errors, mult_by_code, mult_by_product,
+            position_greeks_by_date=position_greeks_by_date
         )
 
     def _assemble_history(self, account, date_dirs, days_by_date, fund_by_date,
                           positions_by_date, sensitivity_by_date, all_trades,
                           expiry_events, load_errors, mult_by_code, mult_by_product,
-                          detect_hidden_flows=True, extra=None):
+                          detect_hidden_flows=True, extra=None, position_greeks_by_date=None):
         all_trades.sort(key=lambda t: (t.get('datetime') or datetime.combine(t['date'], datetime.min.time()), t['seq']))
         # ---- FIFO 队列与回合 / 单子处理 ----
         queues = defaultdict(deque)
@@ -2004,6 +2042,7 @@ class AccountAnalysisService:
             'fund_by_date': fund_by_date,
             'positions_by_date': positions_by_date,
             'sensitivity_by_date': sensitivity_by_date,
+            'position_greeks_by_date': position_greeks_by_date or {},
             'trades': all_trades,
             'episodes': episodes,
             'stock_samples': stock_samples,
