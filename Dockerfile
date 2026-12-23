@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制应用代码
 COPY price_service.py .
 COPY account_analysis_service.py .
+COPY episode_kline_service.py .
 COPY data/ ./data/
 
 # 复制前端文件

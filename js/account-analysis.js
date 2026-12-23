@@ -51,7 +51,12 @@ const state = {
   expirySortKey: 'date',
   expirySortDir: 'desc',
   productChartSort: 'winRate',
-  detailCache: {}
+  klineScope: 'window',
+  klineMode: 'summary',
+  detailCache: {},
+  klineCache: {},
+  marketNoteSeq: 0,
+  marketNoteCache: {}
 };
 
 /* =========================================================
@@ -467,6 +472,7 @@ async function loadOverview(){
     state.expirySortKey = 'date';
     state.expirySortDir = 'desc';
     state.detailCache = {};
+    state.klineCache = {};
     showError('');
     render();
   }catch(error){
@@ -1361,28 +1367,20 @@ function renderEpisodeDetailHTML(r){
     '<div class="detail-eq">已实现 + 到期 − 手续费 = 回合净盈亏 <strong class="' + toneClass(r.pnl) + '">' + money(r.pnl, 2) + '</strong></div>' +
     '</div>';
 
+  let tradesInner = '';
   if(!trades.length){
-    html += '<div class="empty-state" style="padding:18px 12px">该回合无成交记录（仅到期结算）。</div>';
+    tradesInner = '<div class="empty-state" style="padding:18px 12px">该回合无成交记录（仅到期结算）。</div>';
   } else {
-    html += '<div class="detail-section-title">逐笔成交</div>' +
-      '<div class="table-wrap"><table class="data-table detail-table"><thead><tr>' +
+    tradesInner = '<div class="table-wrap ep-trades-scroll"><table class="data-table detail-table ep-trades-table"><thead><tr>' +
       '<th>成交时间</th><th>合约</th><th>开平</th><th>买卖</th><th class="num">手数</th><th class="num">成交价</th>' +
-      '<th class="num">手续费</th><th class="num">平仓盈亏</th><th>合约持仓（成交后）</th><th>说明</th>' +
+      '<th class="num">手续费</th><th class="num">平仓盈亏</th>' +
       '</tr></thead><tbody>';
     trades.forEach(function(t){
       const ocTag = t.is_open
         ? '<span class="tag tag-blue">' + escapeHtml(t.open_close) + '</span>'
         : '<span class="tag tag-amber">' + escapeHtml(t.open_close) + '</span>';
       const bsTag = '<span class="tag ' + (t.bs === '买' ? 'tag-red' : 'tag-green') + '">' + escapeHtml(t.bs) + '</span>';
-      const notes = [];
-      if(!t.is_open && t.gross_method && t.gross_method !== 'tick'){
-        const label = t.gross_method === 'pos' ? '逐笔缺失 → 平仓盈亏' : (t.gross_method === 'fifo' ? '逐笔缺失 → FIFO 估算' : '盈亏缺失');
-        notes.push('<span class="tag tag-amber">' + label + '</span>');
-      }
-      if(!t.is_open && t.missing_open_qty && t.missing_open_qty > 1e-6){
-        notes.push('<span class="tag tag-red">开仓未匹配 ' + fmtPrice(t.missing_open_qty) + ' 手</span>');
-      }
-      html += '<tr>' +
+      tradesInner += '<tr>' +
         '<td class="mono">' + escapeHtml(t.datetime) + '</td>' +
         '<td class="strong">' + escapeHtml(t.contract) + '</td>' +
         '<td>' + ocTag + '</td>' +
@@ -1391,12 +1389,47 @@ function renderEpisodeDetailHTML(r){
         '<td class="num">' + fmtPrice(t.price) + '</td>' +
         '<td class="num">¥' + nf2.format(t.fee) + '</td>' +
         '<td class="num ' + (isNil(t.gross) ? '' : toneClass(t.gross)) + '">' + (isNil(t.gross) ? '—' : money(t.gross, 2)) + '</td>' +
-        '<td>' + escapeHtml(t.position_after || '') + '</td>' +
-        '<td>' + (notes.length ? notes.join(' ') : '<span class="muted">—</span>') + '</td>' +
         '</tr>';
     });
-    html += '</tbody></table></div>';
+    tradesInner += '</tbody></table></div>';
   }
+
+  const klineScope = state.klineScope || 'window';
+  const klineMode = state.klineMode || 'summary';
+  const klineSection = '<div class="ep-kline-section" data-kline-episode="' + escapeAttr(r.id) + '">' +
+    '<div class="ep-kline-head">' +
+      '<div><span class="ep-kline-title">标的日线 K 线</span>' +
+        '<span class="ep-kline-sub">TradingView 风格 · 无指标 · 滚轮缩放 / 按住拖动 / 双击重置</span></div>' +
+      '<div class="ep-kline-controls">' +
+        '<span class="ep-kline-legend ep-kline-legend-summary" title="波段视角：按日净开平仓汇总（跳过净仓位不变的移仓日）"><span class="lg-item"><i class="lg-dot buy"></i>建仓 / 加仓</span><span class="lg-item"><i class="lg-dot exit"></i>减仓 / 清仓</span><span class="lg-item"><i class="lg-strip"></i>底部净持仓(手)</span></span>' +
+        '<span class="ep-kline-legend ep-kline-legend-detail" title="形状区分 Call/Put，颜色区分买/卖，实心=开仓 / 空心=平仓，紫色六边形=组合/价差" style="display:none"><span class="lg-item"><i class="lg-mark c"></i>C</span><span class="lg-item"><i class="lg-mark p"></i>P</span><span class="lg-item"><i class="lg-dot buy"></i>买</span><span class="lg-item"><i class="lg-dot sell"></i>卖</span><span class="lg-item"><i class="lg-box solid"></i>开</span><span class="lg-item"><i class="lg-box hollow"></i>平</span><span class="lg-item"><i class="lg-combo"></i>组合</span><span class="lg-item"><i class="lg-other"></i>其他回合</span></span>' +
+        '<label class="ep-kline-scope-wrap">模式<select class="ep-kline-mode" aria-label="K线显示模式">' +
+          '<option value="summary"' + (klineMode === 'summary' ? ' selected' : '') + '>波段视角</option>' +
+          '<option value="detail"' + (klineMode === 'detail' ? ' selected' : '') + '>逐笔明细</option>' +
+        '</select></label>' +
+        '<label class="ep-kline-scope-wrap ep-kline-scope-field">范围<select class="ep-kline-scope" aria-label="K线显示范围">' +
+          '<option value="episode"' + (klineScope === 'episode' ? ' selected' : '') + '>仅当前回合</option>' +
+          '<option value="window"' + (klineScope === 'window' ? ' selected' : '') + '>窗口内同标的回合</option>' +
+          '<option value="all"' + (klineScope === 'all' ? ' selected' : '') + '>同标的所有回合</option>' +
+        '</select></label>' +
+        '<button type="button" class="ep-kline-btn ep-kline-reset">重置视图</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="ep-kline-body"><div class="ep-kline-loading"><span class="spinner"></span><span class="ep-kline-loading-text">正在加载标的 K 线…</span></div></div>' +
+    '<div class="ep-kline-foot"><span class="ep-kline-foot-left"></span><span class="ep-kline-foot-right"></span></div>' +
+  '</div>';
+
+  html += '<div class="ep-workspace">' +
+    '<div class="ep-trades-pane">' +
+      '<div class="ep-trades-head">' +
+        '<span class="ep-trades-title">逐笔成交</span>' +
+        '<span class="ep-trades-count">共 ' + trades.length + ' 笔</span>' +
+        '<span class="ep-trades-hint">独立滚动 · 对照右侧K线</span>' +
+      '</div>' +
+      tradesInner +
+    '</div>' +
+    klineSection +
+  '</div>';
 
   if(expiries.length){
     html += '<div class="detail-section-title">到期 / 行权结算明细</div>';
@@ -1451,6 +1484,7 @@ function toggleEpisodeDetail(rowEl){
   const paint = function(detail){
     if(!tr.parentNode) return;
     td.innerHTML = renderEpisodeDetailHTML(detail);
+    initEpisodeKlinePanel(td, detail);
   };
   if(state.detailCache[cacheKey]){
     paint(state.detailCache[cacheKey]);
@@ -1467,6 +1501,1117 @@ function toggleEpisodeDetail(rowEl){
       if(!tr.parentNode) return;
       td.innerHTML = '<div class="episode-detail-panel"><div class="empty-state">回合明细加载失败：' + escapeHtml(err.message || '请稍后重试') + '</div></div>';
     });
+}
+
+/* =========================================================
+   Episode linked K-line (CSV source, TradingView-style canvas)
+   ========================================================= */
+function fmtKPrice(v){
+  if(v === null || v === undefined || isNaN(Number(v))) return '—';
+  const n = Number(v);
+  const a = Math.abs(n);
+  const digits = a >= 100 ? 2 : (a >= 1 ? 3 : 4);
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: digits });
+}
+
+function klineMessageHTML(message, extraClass){
+  return '<div class="ep-kline-loading' + (extraClass ? ' ' + extraClass : '') + '">' + message + '</div>';
+}
+
+function setKlineLoading(section, html){
+  const body = section.querySelector('.ep-kline-body');
+  if(!body) return;
+  body.innerHTML = '<div class="ep-kline-loading"><span class="spinner"></span><span class="ep-kline-loading-text">' + html + '</span></div>';
+  const chart = section._kline && section._kline.chart;
+  if(chart && chart.destroy) chart.destroy();
+  if(section._kline) section._kline.chart = null;
+}
+
+function setKlineMessage(section, message){
+  const body = section.querySelector('.ep-kline-body');
+  if(!body) return;
+  body.innerHTML = klineMessageHTML(escapeHtml(message));
+  const fl = section.querySelector('.ep-kline-foot-left');
+  const fr = section.querySelector('.ep-kline-foot-right');
+  if(fl) fl.textContent = '';
+  if(fr) fr.textContent = '';
+  const chart = section._kline && section._kline.chart;
+  if(chart && chart.destroy) chart.destroy();
+  if(section._kline) section._kline.chart = null;
+}
+
+function setKlineError(section, message, retryable, detail){
+  const body = section.querySelector('.ep-kline-body');
+  if(!body) return;
+  body.innerHTML = '<div class="ep-kline-loading"><div class="ep-kline-err"><span>' + escapeHtml(message) + '</span>' +
+    (retryable ? '<button type="button" class="ep-kline-btn ep-kline-retry">重试拉取</button>' : '') +
+    '</div></div>';
+  const chart = section._kline && section._kline.chart;
+  if(chart && chart.destroy) chart.destroy();
+  if(section._kline) section._kline.chart = null;
+  const btn = body.querySelector('.ep-kline-retry');
+  if(btn){
+    btn.addEventListener('click', function(){
+      if(!section._kline) return;
+      // 清除本次 scope 的前端缓存并请求后端重置失败任务
+      const scope = section._kline.scope || 'window';
+      const ck = [state.accountId, state.source, detail.id, scope].join('|');
+      delete state.klineCache[ck];
+      section._kline.startedAt = Date.now();
+      loadEpisodeKlinePanel(section, detail, true);
+    });
+  }
+}
+
+function syncKlineModeUI(section){
+  const k = section._kline;
+  if(!k) return;
+  const mode = k.mode || 'summary';
+  const modeSel = section.querySelector('.ep-kline-mode');
+  if(modeSel) modeSel.value = mode;
+  const scopeField = section.querySelector('.ep-kline-scope-field');
+  if(scopeField) scopeField.style.display = mode === 'summary' ? 'none' : '';
+  const sumLegend = section.querySelector('.ep-kline-legend-summary');
+  if(sumLegend) sumLegend.style.display = mode === 'summary' ? '' : 'none';
+  const detLegend = section.querySelector('.ep-kline-legend-detail');
+  if(detLegend) detLegend.style.display = mode === 'detail' ? '' : 'none';
+}
+
+function initEpisodeKlinePanel(root, detail){
+  const section = root.querySelector ? root.querySelector('.ep-kline-section') : null;
+  if(!section) return;
+  const scopeSel = section.querySelector('.ep-kline-scope');
+  const modeSel = section.querySelector('.ep-kline-mode');
+  const resetBtn = section.querySelector('.ep-kline-reset');
+  section._kline = {
+    episodeId: detail.id,
+    detail: detail,
+    scope: state.klineScope || 'window',
+    mode: state.klineMode || 'summary',
+    timer: null,
+    seq: 0,
+    startedAt: 0,
+    chart: null,
+    data: null
+  };
+  if(modeSel){
+    modeSel.value = section._kline.mode;
+    modeSel.addEventListener('change', function(){
+      state.klineMode = modeSel.value || 'summary';
+      section._kline.mode = state.klineMode;
+      syncKlineModeUI(section);
+      if(section._kline.data){
+        renderEpisodeKlineChart(section, section._kline.data);
+        updateEpisodeKlineFoot(section, section._kline.data);
+      }
+    });
+  }
+  if(scopeSel){
+    scopeSel.value = section._kline.scope;
+    scopeSel.addEventListener('change', function(){
+      state.klineScope = scopeSel.value || 'window';
+      section._kline.scope = state.klineScope;
+      section._kline.seq++;
+      if(section._kline.timer){ clearTimeout(section._kline.timer); section._kline.timer = null; }
+      section._kline.startedAt = 0;
+      loadEpisodeKlinePanel(section, detail, false);
+    });
+  }
+  if(resetBtn){
+    resetBtn.addEventListener('click', function(){
+      if(section._kline && section._kline.chart && section._kline.chart.resetView){
+        section._kline.chart.resetView();
+      }
+    });
+  }
+  syncKlineModeUI(section);
+  loadEpisodeKlinePanel(section, detail, false);
+}
+
+function loadEpisodeKlinePanel(section, detail, isRetry){
+  const k = section._kline;
+  if(!k || !section.isConnected) return;
+  if(k.timer){ clearTimeout(k.timer); k.timer = null; }
+  const seq = ++k.seq;
+  const scope = k.scope || state.klineScope || 'window';
+  const mode = k.mode || state.klineMode || 'summary';
+  if(state.source !== 'csv'){
+    setKlineMessage(section, '当前数据源为交易软件导出，成交记录没有具体成交时间，暂不支持 K 线联动；请切换到「CSV 数据」查看。');
+    return;
+  }
+  const reqScope = mode === 'summary' ? 'episode' : scope;
+  const cacheKey = [state.accountId, state.source, detail.id, reqScope].join('|');
+  if(!isRetry && state.klineCache[cacheKey]){
+    renderEpisodeKlineData(section, state.klineCache[cacheKey]);
+    return;
+  }
+  if(!k.startedAt) k.startedAt = Date.now();
+  setKlineLoading(section, '正在加载标的 K 线，请稍候…');
+  const url = '/account_analysis/episode_kline?account=' + encodeURIComponent(state.accountId || '') +
+    '&source=' + encodeURIComponent(state.source || 'csv') +
+    '&id=' + encodeURIComponent(detail.id) +
+    '&scope=' + encodeURIComponent(reqScope) +
+    (isRetry ? '&retry=1' : '');
+  apiGet(url).then(function(res){
+    if(seq !== k.seq || !section.isConnected) return;
+    const data = (res && res.data) || {};
+    if(data.status === 'ok'){
+      state.klineCache[cacheKey] = data;
+      renderEpisodeKlineData(section, data);
+      return;
+    }
+    if(data.status === 'pending'){
+      const p = data.progress || {};
+      const elapsed = Date.now() - (k.startedAt || Date.now());
+      let msg = '正在通过 PythonGO 拉取标的 K 线…';
+      if(p.total) msg += ' ' + (p.done || 0) + ' / ' + p.total;
+      if(elapsed > 20000){
+        msg += '<br><span style="color:#ffb74d">等待时间较长，请确认无限易已加载 EpisodeKlineBridge 策略并连接到后端。</span>';
+      }
+      setKlineLoading(section, msg);
+      const delay = elapsed > 20000 ? 1500 : 700;
+      k.timer = setTimeout(function(){
+        if(section.isConnected && section._kline === k && k.seq === seq){
+          loadEpisodeKlinePanel(section, detail, false);
+        }
+      }, delay);
+      return;
+    }
+    if(data.status === 'unsupported' || data.status === 'empty'){
+      setKlineMessage(section, data.message || '暂不支持 K 线联动');
+      return;
+    }
+    setKlineError(section, data.message || 'K 线数据加载失败', !!data.retryable, detail);
+  }).catch(function(err){
+    if(seq !== k.seq || !section.isConnected) return;
+    setKlineError(section, 'K 线数据加载失败：' + (err.message || '请稍后重试'), true, detail);
+  });
+}
+
+function renderEpisodeKlineData(section, data){
+  const daily = data.daily || [];
+  const body = section.querySelector('.ep-kline-body');
+  if(!body) return;
+  if(!daily.length){
+    setKlineMessage(section, '该标的暂无可用日线数据。');
+    return;
+  }
+  if(section._kline) section._kline.data = data;
+  renderEpisodeKlineChart(section, data);
+  updateEpisodeKlineFoot(section, data);
+}
+
+function renderEpisodeKlineChart(section, data){
+  const body = section.querySelector('.ep-kline-body');
+  if(!body) return;
+  const oldChart = section._kline && section._kline.chart;
+  if(oldChart && oldChart.destroy) oldChart.destroy();
+  body.innerHTML = '<div class="ep-kline-stage">' +
+    '<canvas class="ep-kline-canvas" aria-label="标的日线K线图"></canvas>' +
+    '<div class="ep-kline-ohlc"></div>' +
+    '<div class="ep-kline-tooltip" hidden></div>' +
+    '</div>';
+  const canvas = body.querySelector('.ep-kline-canvas');
+  const ohlcEl = body.querySelector('.ep-kline-ohlc');
+  const tipEl = body.querySelector('.ep-kline-tooltip');
+  const mode = (section._kline && section._kline.mode) || state.klineMode || 'summary';
+  const contract = data.instrument_id || data.underlying || '';
+  const chart = createTradingKlineChart(canvas, data, ohlcEl, tipEl, {
+    mode: mode,
+    onCandleClick: function(bar){
+      if(bar && bar.date) openMarketNoteModal(contract, bar.date);
+    }
+  });
+  if(section._kline){
+    section._kline.chart = chart;
+    section._kline.data = data;
+  }
+}
+
+function updateEpisodeKlineFoot(section, data){
+  const daily = data.daily || [];
+  const markers = data.markers || [];
+  const footLeft = section.querySelector('.ep-kline-foot-left');
+  const footRight = section.querySelector('.ep-kline-foot-right');
+  const mode = (section._kline && section._kline.mode) || state.klineMode || 'summary';
+  const win = data.window || {};
+  const parts = [data.underlying + '（' + data.exchange + ' ' + data.instrument_id + '）'];
+  parts.push('日线 ' + daily.length + ' 根 · ' + (win.start_date || '') + ' ~ ' + (win.end_date || ''));
+  if(win.short_history) parts.push('该合约可用日线不足 90 根');
+  if(win.mode === 'expanded_to_cover_actions') parts.push('动作跨度超过 90 根，已自动扩展');
+  if(footLeft) footLeft.textContent = parts.join(' · ');
+  if(footRight){
+    if(mode === 'summary'){
+      const evs = data.summary_events || [];
+      const flows = data.daily_flows || [];
+      const notes = ['波段视角：按日净开平仓汇总'];
+      notes.push('建仓/加减仓事件 ' + evs.length + ' 个');
+      if(flows.length) notes.push('有成交交易日 ' + flows.length + ' 天');
+      notes.push('净持仓不变时视为移仓，不单独标记');
+      footRight.textContent = notes.join(' · ');
+    } else {
+      const otherCount = (data.other_episode_ids || []).length;
+      const expiryCount = Number(data.expiry_marker_count) || 0;
+      const mergedNote = data.raw_marker_count && data.raw_marker_count > (markers.length - expiryCount)
+        ? '（合并自 ' + data.raw_marker_count + ' 笔交易' + (expiryCount ? ' + 到期/行权 ' + expiryCount + ' 腿' : '') + '）'
+        : (expiryCount ? '（含到期/行权腿 ' + expiryCount + ' 个）' : '');
+      footRight.textContent = '成交标记 ' + markers.length + ' 个' + mergedNote +
+        (otherCount ? ' · 同标的其他回合 ' + otherCount + ' 个' : '') + ' · 1 分钟K线定位参考价';
+    }
+  }
+}
+
+function closeMarketNoteModal(){
+  const modal = document.getElementById('marketNoteModal');
+  if(!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.body.classList.remove('market-note-open');
+  state.marketNoteSeq++;
+}
+
+function renderMarketNoteData(data){
+  const bodyEl = document.getElementById('marketNoteBody');
+  const subEl = document.getElementById('marketNoteSub');
+  if(!bodyEl) return;
+  const date = data.date || '';
+  const contract = data.contract || '';
+  const images = data.images || [];
+  const comment = data.comment || '';
+  if(subEl){
+    subEl.textContent = '点击 K 线日期 ' + date + ' · 标的合约 ' + contract + ' · 复盘图片与当日思路';
+  }
+  let html = '<div class="market-note-section">' +
+    '<div class="market-note-section-title">行情图片' + (images.length ? ' · 共 ' + images.length + ' 张' : '') + '</div>';
+  if(images.length){
+    html += '<div class="market-note-images">';
+    images.forEach(function(img, idx){
+      const src = String(API_BASE || '').replace(/\/$/, '') + (img.url || '');
+      html += '<div class="market-note-image-card">' +
+        '<img src="' + escapeAttr(src) + '" alt="' + escapeAttr(date + ' ' + contract + ' 行情图 ' + (idx + 1)) + '" loading="lazy">' +
+        '<div class="market-note-image-caption">' + escapeHtml(img.filename || '') + '</div>' +
+        '</div>';
+    });
+    html += '</div>';
+  } else {
+    html += '<div class="market-note-empty">当日暂无行情图片</div>';
+  }
+  html += '</div>';
+  html += '<div class="market-note-section">' +
+    '<div class="market-note-section-title">行情点评</div>';
+  if(comment){
+    html += '<div class="market-note-comment">' + escapeHtml(comment) + '</div>';
+  } else {
+    html += '<div class="market-note-empty">当日暂无行情点评</div>';
+  }
+  html += '</div>';
+  bodyEl.innerHTML = html;
+  if(data.comment_key && subEl){
+    subEl.textContent = '点击 K 线日期 ' + date + ' · 标的合约 ' + contract + '（点评/图片键：' + data.comment_key + '）· 复盘图片与当日思路';
+  }
+}
+
+function openMarketNoteModal(contract, dateStr){
+  const modal = document.getElementById('marketNoteModal');
+  const titleEl = document.getElementById('marketNoteTitle');
+  const subEl = document.getElementById('marketNoteSub');
+  const bodyEl = document.getElementById('marketNoteBody');
+  if(!modal || !bodyEl) return;
+  contract = String(contract || '');
+  dateStr = String(dateStr || '');
+  if(titleEl) titleEl.textContent = dateStr + ' · ' + contract + ' 行情图片与点评';
+  if(subEl) subEl.textContent = '正在加载当日行情图片与复盘点评…';
+  bodyEl.innerHTML = '<div class="market-note-empty">正在加载行情图片与点评…</div>';
+  modal.hidden = false;
+  document.body.classList.add('market-note-open');
+  const seq = ++state.marketNoteSeq;
+  const cacheKey = [state.accountId || 'default', dateStr, contract].join('|');
+  if(state.marketNoteCache[cacheKey]){
+    renderMarketNoteData(state.marketNoteCache[cacheKey]);
+    return;
+  }
+  const url = '/account_analysis/market_note?account=' + encodeURIComponent(state.accountId || 'default') +
+    '&date=' + encodeURIComponent(dateStr) +
+    '&contract=' + encodeURIComponent(contract);
+  apiGet(url).then(function(res){
+    if(seq !== state.marketNoteSeq) return;
+    const data = (res && res.data) || {};
+    state.marketNoteCache[cacheKey] = data;
+    renderMarketNoteData(data);
+  }).catch(function(err){
+    if(seq !== state.marketNoteSeq) return;
+    if(subEl) subEl.textContent = '加载失败';
+    bodyEl.innerHTML = '<div class="market-note-empty">行情图片/点评加载失败：' + escapeHtml(err.message || '请稍后重试') + '</div>';
+  });
+}
+
+function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
+  const daily = data.daily || [];
+  const markers = data.markers || [];
+  const summaryEvents = data.summary_events || [];
+  const dailyFlows = data.daily_flows || [];
+  const chartMode = (opts && opts.mode) || 'summary';
+  const onCandleClick = (opts && typeof opts.onCandleClick === 'function') ? opts.onCandleClick : null;
+  const summaryMode = chartMode === 'summary';
+  const barDateToIdx = {};
+  daily.forEach(function(b, i){ barDateToIdx[b.date] = i; });
+  // 由每日净开平仓汇总计算每个日线柱对应的累计净持仓（手）
+  const flowRows = dailyFlows.slice().sort(function(a, b){
+    return String(a.date || '').localeCompare(String(b.date || ''));
+  });
+  const posByDate = {};
+  let flowIdx = 0, cumPos = 0;
+  daily.forEach(function(b){
+    while(flowIdx < flowRows.length && String(flowRows[flowIdx].date || '') <= String(b.date || '')){
+      cumPos += Number(flowRows[flowIdx].net_qty) || 0;
+      flowIdx++;
+    }
+    posByDate[b.date] = cumPos;
+  });
+  let maxPosAll = 1;
+  Object.keys(posByDate).forEach(function(k){
+    if(posByDate[k] > maxPosAll) maxPosAll = posByDate[k];
+  });
+  const st = {
+    startIdx: 0,
+    count: Math.max(1, daily.length),
+    dragging: false,
+    dragStartX: 0,
+    dragStartY: 0,
+    dragMoved: 0,
+    dragStartIdx: 0,
+    hover: null,
+    hoverMarker: null,
+    markerHits: []
+  };
+  const MIN_BARS = Math.min(10, Math.max(1, daily.length));
+  const ctx = canvas.getContext('2d');
+  let W = 640, H = 450;
+
+  function layout(){
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(300, Math.round(rect.width || canvas.clientWidth || 640));
+    const cssH = Math.max(300, Math.round(rect.height || canvas.clientHeight || 450));
+    const dpr = window.devicePixelRatio || 1;
+    if(canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)){
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = cssW; H = cssH;
+    const axisW = 64, axisH = 26, left = 8, top = 38;
+    const bottom = cssH - axisH;
+    const posH = summaryMode ? 38 : 0;
+    const y1 = bottom - posH;
+    return {
+      x0: left,
+      x1: cssW - axisW,
+      y0: top,
+      y1: y1,
+      bottom: bottom,
+      posH: posH,
+      posTop: y1 + 3,
+      posBottom: bottom - 3,
+      axisW: axisW,
+      axisH: axisH,
+      plotW: cssW - axisW - left,
+      plotH: y1 - top
+    };
+  }
+
+  function fmtDateShort(s){
+    if(!s) return '';
+    return s.length >= 10 ? s.slice(5) : s;
+  }
+
+  function hideTip(){
+    if(tipEl){ tipEl.hidden = true; tipEl.innerHTML = ''; }
+  }
+
+  function setOhlc(bar, prevBar){
+    if(!ohlcEl) return;
+    if(!bar){ ohlcEl.innerHTML = ''; return; }
+    const up = bar.close >= bar.open;
+    const diff = prevBar ? (bar.close - prevBar.close) : (bar.close - bar.open);
+    const pct = prevBar && prevBar.close ? (diff / prevBar.close * 100) : (bar.open ? (diff / bar.open * 100) : 0);
+    ohlcEl.innerHTML = '<span>' + escapeHtml(bar.date) + '</span>' +
+      '<span>开 <b>' + fmtKPrice(bar.open) + '</b></span>' +
+      '<span>高 <b>' + fmtKPrice(bar.high) + '</b></span>' +
+      '<span>低 <b>' + fmtKPrice(bar.low) + '</b></span>' +
+      '<span>收 <b class="' + (up ? 'up' : 'down') + '">' + fmtKPrice(bar.close) + '</b></span>' +
+      '<span class="' + toneClass(pct) + '">' + (pct > 0 ? '+' : '') + pct.toFixed(2) + '%</span>';
+  }
+
+  function markerOptType(m){
+    const t = String(m.opt_type || '').toUpperCase();
+    if(t === 'C' || t === 'P') return t;
+    const c = String(m.contract || '').toUpperCase();
+    let mm = c.match(/-([CP])-\d+$/);
+    if(mm) return mm[1];
+    mm = c.match(/([CP])\d+$/);
+    return mm ? mm[1] : '';
+  }
+
+  function summaryTipHTML(e){
+    const kindMap = { open: '建仓', add: '加仓', reduce: '减仓', close: '清仓' };
+    const kind = kindMap[e.kind] || e.kind || '';
+    const net = Number(e.net_qty) || 0;
+    const dt = (e.first_datetime && e.datetime && e.first_datetime !== e.datetime)
+      ? (e.first_datetime + ' ~ ' + e.datetime)
+      : (e.datetime || e.date || '');
+    return '<div class="kt-title">' + escapeHtml(e.date || '') + ' · ' + escapeHtml(kind) + ' ' + fmtPrice(e.qty || 0) + ' 手</div>' +
+      '<div class="kt-row"><span>当日开仓</span><strong>' + fmtPrice(e.open_qty || 0) + ' 手</strong></div>' +
+      '<div class="kt-row"><span>当日平仓</span><strong>' + fmtPrice(e.close_qty || 0) + ' 手</strong></div>' +
+      '<div class="kt-row"><span>净变化</span><strong>' + (net > 0 ? '+' : '') + fmtPrice(net) + ' 手</strong></div>' +
+      '<div class="kt-row"><span>持仓变化</span><strong>' + fmtPrice(e.position_before || 0) + ' → ' + fmtPrice(e.position_after || 0) + ' 手</strong></div>' +
+      ((Number(e.expiry_qty) || 0) > 0 ? '<div class="kt-row"><span>其中到期/行权</span><strong>' + fmtPrice(e.expiry_qty) + ' 手</strong></div>' : '') +
+      '<div class="kt-row"><span>标的参考价</span><strong>' + fmtKPrice(e.underlying_price) + '</strong></div>' +
+      '<div class="kt-row"><span>成交时间</span><strong>' + escapeHtml(dt) + '</strong></div>' +
+      '<div class="kt-row"><span>涉及期权合约</span><strong>' + (e.contracts_count || 0) + ' 个</strong></div>' +
+      '<div class="kt-more">切换到「逐笔明细」可查看具体合约与分腿标记</div>';
+  }
+
+  function markerTipHTML(m){
+    const src = m.price_source === '1m' ? '1分钟K线' : '日线兜底';
+    if(m.is_combo){
+      const legs = m.legs || [];
+      const action = m.open_close || (m.is_open ? '开仓' : '平仓');
+      const kindTxt = m.is_expiry ? '到期 / 行权结算' : (m.combo_kind === 'spread' ? '价差（买卖方向有重叠）' : '多腿组合');
+      let html = '<div class="kt-title">回合 #' + escapeHtml(m.episode_id) + (m.is_current ? ' · 当前回合' : '') + ' · 组合' + escapeHtml(action) + '</div>' +
+        '<div class="kt-row"><span>组合类型</span><strong>' + kindTxt + '</strong></div>' +
+        ((!m.is_expiry && m.combo_kind === 'spread') ? '<div class="kt-row"><span>重叠手数</span><strong>' + fmtPrice(m.overlap_qty) + ' 手</strong></div>' : '') +
+        (m.is_expiry ? '<div class="kt-row"><span>到期处理</span><strong>' + escapeHtml(m.expiry_method || '到期结算') + '</strong></div>' : '') +
+        '<div class="kt-row"><span>合并成交</span><strong>' + (m.merged_count || 0) + ' 笔 / ' + legs.length + ' 腿</strong></div>' +
+        '<div class="kt-row"><span>最后成交时间</span><strong>' + escapeHtml(m.datetime || '') + '</strong></div>' +
+        '<div class="kt-row"><span>标的参考价</span><strong>' + fmtKPrice(m.underlying_price) + '（' + src + '）</strong></div>' +
+        '<div class="kt-legs">';
+      legs.slice(0, 8).forEach(function(l){
+        const ot = String(l.opt_type || '').toUpperCase();
+        const typeTxt = ot === 'P' ? 'P' : (ot === 'C' ? 'C' : '');
+        html += '<div class="kt-leg">' +
+          '<i class="kt-leg-dot ' + (l.bs === '买' ? 'buy' : 'sell') + '"></i>' +
+          '<span class="kt-leg-name">' + typeTxt + ' ' + escapeHtml(l.contract || '') + '</span>' +
+          '<strong>' + escapeHtml(l.bs || '') + ' ' + fmtPrice(l.qty) + '手 @' + fmtKPrice(l.option_price) + '</strong>' +
+          '</div>';
+      });
+      if(legs.length > 8){
+        html += '<div class="kt-more">…其余 ' + (legs.length - 8) + ' 腿见左侧逐笔成交列表</div>';
+      }
+      html += '</div>';
+      return html;
+    }
+    const openTxt = m.open_close || (m.is_open ? '开仓' : '平仓');
+    const optType = markerOptType(m);
+    const typeTxt = optType === 'P' ? '看跌 Put（P）' : (optType === 'C' ? '看涨 Call（C）' : '—');
+    const mergedRow = (m.merged_count && m.merged_count > 1)
+      ? '<div class="kt-row"><span>合并批次</span><strong>' + m.merged_count + ' 笔</strong></div>' +
+        '<div class="kt-row"><span>首笔时间</span><strong>' + escapeHtml(m.first_datetime || '') + '</strong></div>'
+      : '';
+    const expiryRows = m.is_expiry
+      ? '<div class="kt-row"><span>到期处理</span><strong>' + escapeHtml(m.expiry_method || '到期结算') + '</strong></div>' +
+        '<div class="kt-row"><span>到期估值</span><strong>' + fmtKPrice(m.option_price) + '</strong></div>'
+      : '<div class="kt-row"><span>' + (m.merged_count > 1 ? '期权加权均价' : '期权成交价') + '</span><strong>' + fmtKPrice(m.option_price) + '</strong></div>';
+    return '<div class="kt-title">回合 #' + escapeHtml(m.episode_id) + (m.is_current ? ' · 当前回合' : '') + '</div>' +
+      '<div class="kt-row"><span>期权合约</span><strong>' + escapeHtml(m.contract || '') + '</strong></div>' +
+      '<div class="kt-row"><span>合约类型</span><strong>' + typeTxt + '</strong></div>' +
+      '<div class="kt-row"><span>动作</span><strong>' + escapeHtml(openTxt + ' ' + (m.bs || '') + ' ' + fmtPrice(m.qty) + ' 手') + '</strong></div>' +
+      mergedRow +
+      expiryRows +
+      '<div class="kt-row"><span>标的参考价</span><strong>' + fmtKPrice(m.underlying_price) + '（' + src + '）</strong></div>' +
+      '<div class="kt-row"><span>成交时间</span><strong>' + escapeHtml(m.datetime || '') + '</strong></div>' +
+      (m.minute_datetime ? '<div class="kt-row"><span>分钟K线时间</span><strong>' + escapeHtml(m.minute_datetime) + '</strong></div>' : '');
+  }
+
+  function draw(){
+    const L = layout();
+    const x0 = L.x0, x1 = L.x1, y0 = L.y0, y1 = L.y1, bottom = L.bottom;
+    const plotW = L.plotW, plotH = L.plotH;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a1018';
+    ctx.fillRect(0, 0, W, H);
+
+    if(!daily.length || plotW <= 10 || plotH <= 10) return;
+    if(st.count > daily.length) st.count = daily.length;
+    if(st.count < MIN_BARS) st.count = MIN_BARS;
+    if(st.startIdx < 0) st.startIdx = 0;
+    if(st.startIdx + st.count > daily.length) st.startIdx = Math.max(0, daily.length - st.count);
+
+    const vis = daily.slice(st.startIdx, st.startIdx + st.count);
+    const slot = plotW / st.count;
+    let minP = Infinity, maxP = -Infinity;
+    vis.forEach(function(b){
+      if(b.low < minP) minP = b.low;
+      if(b.high > maxP) maxP = b.high;
+    });
+    if(!isFinite(minP) || !isFinite(maxP)){
+      return;
+    }
+    if(maxP === minP){
+      const pad = Math.max(Math.abs(maxP) * 0.01, 0.01);
+      minP -= pad; maxP += pad;
+    } else {
+      const pad = (maxP - minP) * 0.06;
+      minP -= pad; maxP += pad;
+    }
+    const priceToY = function(p){
+      return y0 + (maxP - p) / (maxP - minP) * plotH;
+    };
+    const xForLocal = function(i){
+      return x0 + (i + 0.5) * slot;
+    };
+    const globalIdxForDate = function(ds){
+      if(Object.prototype.hasOwnProperty.call(barDateToIdx, ds)) return barDateToIdx[ds];
+      if(!ds) return null;
+      let best = 0, bestDiff = Infinity;
+      daily.forEach(function(b, i){
+        const diff = Math.abs((new Date(b.date + 'T00:00:00').getTime()) - (new Date(ds + 'T00:00:00').getTime()));
+        if(isFinite(diff) && diff < bestDiff){ bestDiff = diff; best = i; }
+      });
+      return bestDiff === Infinity ? null : best;
+    };
+
+    // ---- summary mode: holding-period background ----
+    if(summaryMode && summaryEvents.length){
+      let evMin = null, evMax = null;
+      summaryEvents.forEach(function(e){
+        const gi = globalIdxForDate(e.bar_date || e.date);
+        if(gi === null) return;
+        const local = gi - st.startIdx;
+        if(local < 0 || local >= st.count) return;
+        if(evMin === null || local < evMin) evMin = local;
+        if(evMax === null || local > evMax) evMax = local;
+      });
+      if(evMin !== null && evMax !== null && evMax >= evMin){
+        const rx0 = Math.max(x0, x0 + evMin * slot - slot * 0.15);
+        const rx1 = Math.min(x1, x0 + (evMax + 1) * slot + slot * 0.15);
+        ctx.fillStyle = 'rgba(100,181,246,.055)';
+        ctx.fillRect(rx0, y0, Math.max(0, rx1 - rx0), plotH);
+      }
+    }
+
+    // ---- grid & price axis ----
+    ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    const gridRows = 5;
+    for(let k = 0; k <= gridRows - 1; k++){
+      const val = maxP - (maxP - minP) * k / (gridRows - 1);
+      const yy = priceToY(val);
+      ctx.strokeStyle = k === gridRows - 1 ? '#213247' : '#182638';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x0, Math.round(yy) + 0.5);
+      ctx.lineTo(x1, Math.round(yy) + 0.5);
+      ctx.stroke();
+      ctx.fillStyle = '#7f91a6';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtKPrice(val), x1 + 7, yy);
+    }
+    // vertical grid + date axis
+    const step = Math.max(1, Math.ceil(st.count / 7));
+    for(let i = 0; i < st.count; i += step){
+      const gidx = st.startIdx + i;
+      const bar = daily[gidx];
+      if(!bar) continue;
+      const xx = x0 + i * slot;
+      ctx.strokeStyle = '#162335';
+      ctx.beginPath();
+      ctx.moveTo(Math.round(xx) + 0.5, y0);
+      ctx.lineTo(Math.round(xx) + 0.5, y1);
+      ctx.stroke();
+      ctx.fillStyle = '#72869b';
+      ctx.textAlign = 'center';
+      const label = fmtDateShort(bar.date);
+      ctx.fillText(label, xForLocal(i), bottom + 14);
+    }
+    // axes separators
+    ctx.strokeStyle = '#22344a';
+    ctx.beginPath();
+    ctx.moveTo(x1 + 0.5, y0);
+    ctx.lineTo(x1 + 0.5, bottom);
+    ctx.moveTo(x0, bottom + 0.5);
+    ctx.lineTo(x1, bottom + 0.5);
+    if(summaryMode){
+      ctx.moveTo(x0, y1 + 0.5);
+      ctx.lineTo(x1, y1 + 0.5);
+    }
+    ctx.stroke();
+
+    // ---- candles ----
+    const bodyW = Math.max(1, Math.min(13, slot * 0.62));
+    vis.forEach(function(b, i){
+      const cx = xForLocal(i);
+      const up = b.close >= b.open;
+      const color = up ? '#f44336' : '#4caf50';
+      const yH = priceToY(b.high), yL = priceToY(b.low);
+      const yO = priceToY(b.open), yC = priceToY(b.close);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx) + 0.5, yH);
+      ctx.lineTo(Math.round(cx) + 0.5, yL);
+      ctx.stroke();
+      const top = Math.min(yO, yC);
+      const bh = Math.max(1, Math.abs(yC - yO));
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - bodyW / 2, top, bodyW, bh);
+    });
+
+    // ---- last price line + axis tag ----
+    const lastBar = vis[vis.length - 1];
+    if(lastBar){
+      const ly = priceToY(lastBar.close);
+      const lc = lastBar.close >= lastBar.open ? '#f44336' : '#4caf50';
+      ctx.strokeStyle = lc;
+      ctx.globalAlpha = 0.65;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x0, Math.round(ly) + 0.5);
+      ctx.lineTo(x1, Math.round(ly) + 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      const txt = fmtKPrice(lastBar.close);
+      const tw = Math.max(46, ctx.measureText(txt).width + 10);
+      ctx.fillStyle = lc;
+      ctx.fillRect(x1 + 2, ly - 9, Math.max(54, tw), 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText(txt, x1 + 7, ly + 0.5);
+    }
+
+    // ---- markers / summary events ----
+    const markerHits = [];
+    if(summaryMode){
+      const kindMeta = {
+        open: { text: '建', color: '#f44336', net: 1 },
+        add: { text: '加', color: '#f44336', net: 1 },
+        reduce: { text: '减', color: '#64b5f6', net: -1 },
+        close: { text: '清', color: '#64b5f6', net: -1 }
+      };
+      const roundRect = function(c, x, y, w, h, r){
+        const rr = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rr, y);
+        c.lineTo(x + w - rr, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + rr);
+        c.lineTo(x + w, y + h - rr);
+        c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+        c.lineTo(x + rr, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - rr);
+        c.lineTo(x, y + rr);
+        c.quadraticCurveTo(x, y, x + rr, y);
+        c.closePath();
+      };
+      summaryEvents.forEach(function(e){
+        const gi = globalIdxForDate(e.bar_date || e.date);
+        if(gi === null) return;
+        const local = gi - st.startIdx;
+        if(local < 0 || local >= st.count) return;
+        const price = Number(e.underlying_price);
+        if(!isFinite(price)) return;
+        const meta = kindMeta[e.kind] || kindMeta.add;
+        const cx = xForLocal(local);
+        let py = priceToY(price);
+        py = Math.max(y0 + 9, Math.min(y1 - 9, py));
+        ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textBaseline = 'middle';
+        const tw = 17;
+        const th = 16;
+        const gap = Math.min(11, Math.max(6, slot * 0.5 + 3));
+        let px = meta.net > 0 ? (cx - gap - tw) : (cx + gap);
+        if(px < x0 + 2) px = cx + gap;
+        if(px + tw > x1 - 2) px = cx - gap - tw;
+        px = Math.max(x0 + 2, Math.min(x1 - tw - 2, px));
+        let pyTop = py - th / 2;
+        pyTop = Math.max(y0 + 2, Math.min(y1 - th - 2, pyTop));
+        // 精确价位点 + 引导线
+        ctx.globalAlpha = 0.96;
+        ctx.fillStyle = meta.color;
+        ctx.beginPath();
+        ctx.arc(cx, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(5,10,18,.9)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(cx, py);
+        const lx = px < cx ? px + tw : px;
+        ctx.lineTo(lx, pyTop + th / 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(8,14,22,.94)';
+        roundRect(ctx, px, pyTop, tw, th, 4);
+        ctx.fill();
+        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = meta.color;
+        ctx.textAlign = 'center';
+        ctx.fillText(meta.text, px + tw / 2, pyTop + th / 2 + 0.5);
+        markerHits.push({ x: px, y: pyTop, w: tw, h: th, marker: e, summary: true });
+      });
+    } else {
+      const groups = {};
+      markers.forEach(function(m){
+        if(!m || !m.bar_date) return;
+        const gidx = barDateToIdx[m.bar_date];
+        if(gidx === undefined) return;
+        const local = gidx - st.startIdx;
+        if(local < 0 || local >= st.count) return;
+        if(!groups[local]) groups[local] = [];
+        groups[local].push(m);
+      });
+      Object.keys(groups).forEach(function(localKey){
+        const local = Number(localKey);
+        const arr = groups[local].slice().sort(function(a, b){
+          return (a.index || 0) - (b.index || 0);
+        });
+        const sides = { open: [], close: [] };
+        arr.forEach(function(m){ (m.is_open ? sides.open : sides.close).push(m); });
+        const cx = xForLocal(local);
+        const sideOffset = Math.min(slot * 0.38, 8);
+        const drawSide = function(list, isOpenAction){
+          const n = list.length;
+          const spread = n > 1 ? Math.min(slot * 0.22, 4.5) : 0;
+          const sideCenter = cx + (isOpenAction ? -sideOffset : sideOffset);
+          list.forEach(function(m, mi){
+            const price = Number(m.underlying_price);
+            if(!isFinite(price)) return;
+            let y = priceToY(price);
+            if(y < y0 + 4) y = y0 + 4;
+            if(y > y1 - 4) y = y1 - 4;
+            let x = sideCenter + (n > 1 ? (mi - (n - 1) / 2) * spread : 0);
+            x = Math.max(x0 + 3, Math.min(x1 - 3, x));
+            const isCurrent = !!m.is_current;
+            const isCombo = !!m.is_combo;
+            const isCall = markerOptType(m) === 'C';
+            const buy = m.bs === '买';
+            // 普通单腿：颜色买/卖、形状 C上/P下、实心开/空心平；组合：紫色六边形
+            const baseColor = isCombo ? '#b388ff' : (buy ? '#f44336' : '#4caf50');
+            const color = isCurrent ? baseColor : '#6f8199';
+            const alpha = isCurrent ? 0.95 : 0.5;
+            const size = isCurrent ? (isCombo ? 4.9 : (m.is_open ? 4.5 : 4.2)) : (isCombo ? 3.4 : 3.0);
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            if(isCombo){
+              const r = size * 1.05;
+              for(let k = 0; k < 6; k++){
+                const ang = Math.PI / 6 + k * Math.PI / 3;
+                const px = x + Math.cos(ang) * r;
+                const py = y + Math.sin(ang) * r;
+                if(k === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+            } else if(isCall){
+              ctx.moveTo(x, y - size);
+              ctx.lineTo(x + size * 0.92, y + size * 0.7);
+              ctx.lineTo(x - size * 0.92, y + size * 0.7);
+            } else {
+              ctx.moveTo(x, y + size);
+              ctx.lineTo(x + size * 0.92, y - size * 0.7);
+              ctx.lineTo(x - size * 0.92, y - size * 0.7);
+            }
+            ctx.closePath();
+            if(m.is_open){
+              ctx.fillStyle = color;
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(5,10,18,.92)';
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = isCurrent ? 'rgba(10,16,24,.92)' : 'rgba(10,16,24,.6)';
+              ctx.fill();
+              ctx.strokeStyle = color;
+              ctx.lineWidth = isCurrent ? 1.5 : 1.0;
+              ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            markerHits.push({ x: x, y: y, r: isCurrent ? 9 : 5, marker: m });
+          });
+        };
+        drawSide(sides.open, true);
+        drawSide(sides.close, false);
+      });
+    }
+    st.markerHits = markerHits;
+
+    // ---- summary mode: net position strip ----
+    if(summaryMode){
+      const posTop = L.posTop;
+      const posBottom = L.posBottom;
+      const stripH = Math.max(8, posBottom - posTop);
+      ctx.fillStyle = 'rgba(100,181,246,.04)';
+      ctx.fillRect(x0, posTop, plotW, stripH);
+      const yForPos = function(v){
+        return posBottom - (Math.max(0, v) / maxPosAll) * (stripH - 4);
+      };
+      ctx.beginPath();
+      ctx.moveTo(x0, posBottom);
+      for(let i = 0; i < st.count; i++){
+        const bar = vis[i];
+        const val = posByDate[bar.date] || 0;
+        const yy = yForPos(val);
+        const xl = x0 + i * slot;
+        const xr = xl + slot;
+        ctx.lineTo(xl, yy);
+        ctx.lineTo(xr, yy);
+      }
+      ctx.lineTo(x1, posBottom);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(100,181,246,.14)';
+      ctx.fill();
+      ctx.beginPath();
+      for(let i = 0; i < st.count; i++){
+        const bar = vis[i];
+        const val = posByDate[bar.date] || 0;
+        const yy = yForPos(val);
+        const xl = x0 + i * slot;
+        const xr = xl + slot;
+        if(i === 0) ctx.moveTo(xl, yy);
+        else ctx.lineTo(xl, yy);
+        ctx.lineTo(xr, yy);
+      }
+      ctx.strokeStyle = 'rgba(100,181,246,.85)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = '#72869b';
+      ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('净持仓(手)', x0 + 4, posTop + 7);
+      ctx.textAlign = 'left';
+      ctx.fillText('峰值 ' + fmtPrice(maxPosAll), x1 + 7, posTop + 8);
+    }
+
+    // ---- crosshair ----
+    if(st.hover && st.hover.x >= x0 && st.hover.x <= x1 && st.hover.y >= y0 && st.hover.y <= y1){
+      const local = Math.max(0, Math.min(st.count - 1, Math.floor((st.hover.x - x0) / slot)));
+      const cx = xForLocal(local);
+      const hy = Math.max(y0, Math.min(y1, st.hover.y));
+      ctx.strokeStyle = 'rgba(160,186,214,.45)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx) + 0.5, y0);
+      ctx.lineTo(Math.round(cx) + 0.5, y1);
+      ctx.moveTo(x0, Math.round(hy) + 0.5);
+      ctx.lineTo(x1, Math.round(hy) + 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // bottom date tag
+      const hoveredBar = vis[local];
+      if(hoveredBar){
+        const txt = hoveredBar.date;
+        const tw = ctx.measureText(txt).width + 12;
+        let tx = cx - tw / 2;
+        tx = Math.max(x0, Math.min(x1 - tw, tx));
+        ctx.fillStyle = '#2a3f59';
+        ctx.fillRect(tx, bottom + 1, tw, 20);
+        ctx.fillStyle = '#dbeafe';
+        ctx.textAlign = 'center';
+        ctx.fillText(txt, tx + tw / 2, bottom + 12);
+      }
+      // right price tag
+      const pAtY = maxP - (hy - y0) / plotH * (maxP - minP);
+      const ptxt = fmtKPrice(pAtY);
+      ctx.fillStyle = '#2a3f59';
+      ctx.fillRect(x1 + 1, hy - 9, L.axisW - 2, 18);
+      ctx.fillStyle = '#dbeafe';
+      ctx.textAlign = 'left';
+      ctx.fillText(ptxt, x1 + 7, hy + 0.5);
+    }
+  }
+
+  function updateHover(ev){
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    const L = layout();
+    st.hover = { x: mx, y: my };
+    // marker hit test first
+    let hit = null;
+    for(let i = 0; i < st.markerHits.length; i++){
+      const h = st.markerHits[i];
+      if(h.summary){
+        if(mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h){ hit = h; break; }
+      } else {
+        const dx = mx - h.x, dy = my - h.y;
+        if(dx * dx + dy * dy <= h.r * h.r){
+          if(!hit || (h.marker.is_current && !hit.marker.is_current)) hit = h;
+        }
+      }
+    }
+    st.hoverMarker = hit ? hit.marker : null;
+    if(tipEl){
+      if(hit){
+        tipEl.innerHTML = hit.summary ? summaryTipHTML(hit.marker) : markerTipHTML(hit.marker);
+        tipEl.hidden = false;
+        requestAnimationFrame(function(){
+          if(tipEl.hidden) return;
+          const stage = canvas.parentElement;
+          const stageW = stage ? stage.clientWidth : W;
+          const stageH = stage ? stage.clientHeight : H;
+          const tw = tipEl.offsetWidth || 190;
+          const th = tipEl.offsetHeight || 100;
+          let left = mx + 14;
+          if(left + tw > stageW - 6) left = mx - tw - 12;
+          left = Math.max(6, left);
+          let top = my - th - 10;
+          if(top < 6) top = Math.min(stageH - th - 6, my + 16);
+          top = Math.max(6, top);
+          tipEl.style.left = left + 'px';
+          tipEl.style.top = top + 'px';
+        });
+      } else {
+        hideTip();
+      }
+    }
+    // hovered bar info
+    if(mx >= L.x0 && mx <= L.x1 && my >= L.y0 && my <= L.y1 && st.count > 0){
+      const local = Math.max(0, Math.min(st.count - 1, Math.floor((mx - L.x0) / (L.plotW / st.count))));
+      const gidx = st.startIdx + local;
+      setOhlc(daily[gidx], daily[gidx - 1]);
+    } else {
+      setOhlc(daily[Math.min(daily.length - 1, st.startIdx + st.count - 1)] || null, null);
+    }
+    draw();
+  }
+
+  function onWheel(e){
+    e.preventDefault();
+    if(daily.length <= 1) return;
+    const L = layout();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const ratio = Math.max(0, Math.min(1, (mx - L.x0) / L.plotW));
+    const oldCount = st.count;
+    const factor = e.deltaY < 0 ? 0.82 : 1.22;
+    let newCount = Math.round(oldCount * factor);
+    newCount = Math.max(MIN_BARS, Math.min(daily.length, newCount));
+    if(newCount === oldCount) return;
+    const anchorGlobal = st.startIdx + ratio * oldCount;
+    let newStart = Math.round(anchorGlobal - ratio * newCount);
+    newStart = Math.max(0, Math.min(daily.length - newCount, newStart));
+    st.startIdx = newStart;
+    st.count = newCount;
+    st.hover = null;
+    hideTip();
+    draw();
+  }
+
+  function clampPan(start){
+    return Math.max(0, Math.min(Math.max(0, daily.length - st.count), start));
+  }
+
+  function onPointerDown(e){
+    if(e.button !== 0 && e.pointerType === 'mouse') return;
+    const L = layout();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if(mx < L.x0 || mx > L.x1 || my < L.y0 || my > L.y1) return;
+    st.dragging = true;
+    st.dragStartX = e.clientX;
+    st.dragStartY = e.clientY;
+    st.dragMoved = 0;
+    st.dragStartIdx = st.startIdx;
+    canvas.classList.add('dragging');
+    try { canvas.setPointerCapture(e.pointerId); } catch(err){}
+    e.preventDefault();
+  }
+
+  function onPointerMove(e){
+    if(st.dragging){
+      const dx = e.clientX - st.dragStartX;
+      const dy = e.clientY - st.dragStartY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if(dist > st.dragMoved) st.dragMoved = dist;
+      if(st.dragMoved <= 3) return;
+      const L = layout();
+      const moveBars = dx / Math.max(1, L.plotW) * st.count;
+      st.startIdx = clampPan(Math.round(st.dragStartIdx - moveBars));
+      st.hover = null;
+      hideTip();
+      draw();
+      return;
+    }
+    updateHover(e);
+  }
+
+  function onPointerUp(e){
+    if(!st.dragging) return;
+    const wasClick = st.dragMoved <= 3;
+    st.dragging = false;
+    canvas.classList.remove('dragging');
+    try { canvas.releasePointerCapture(e.pointerId); } catch(err){}
+    if(wasClick && onCandleClick && daily.length && st.count > 0){
+      const L = layout();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      if(mx >= L.x0 && mx <= L.x1 && my >= L.y0 && my <= L.y1){
+        const local = Math.max(0, Math.min(st.count - 1, Math.floor((mx - L.x0) / (L.plotW / st.count))));
+        const bar = daily[st.startIdx + local];
+        if(bar) onCandleClick(bar);
+      }
+    }
+  }
+
+  function onPointerLeave(){
+    if(st.dragging) return;
+    st.hover = null;
+    st.hoverMarker = null;
+    hideTip();
+    draw();
+  }
+
+  function onDblClick(){
+    resetView();
+  }
+
+  function resetView(){
+    st.startIdx = 0;
+    st.count = daily.length;
+    st.hover = null;
+    st.hoverMarker = null;
+    hideTip();
+    draw();
+  }
+
+  function onResize(){
+    if(!canvas.isConnected){
+      window.removeEventListener('resize', onResize);
+      return;
+    }
+    layout();
+    draw();
+  }
+
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('dblclick', onDblClick);
+  window.addEventListener('resize', onResize);
+  requestAnimationFrame(function(){
+    if(!canvas.isConnected) return;
+    layout();
+    draw();
+    const lastIdx = daily.length - 1;
+    setOhlc(daily[lastIdx] || null, daily[lastIdx - 1] || null);
+  });
+
+  return {
+    resetView: resetView,
+    redraw: draw,
+    destroy: function(){
+      window.removeEventListener('resize', onResize);
+    }
+  };
 }
 
 function renderStock(m){
@@ -2090,6 +3235,12 @@ function render(){
 function bindEvents(){
   document.getElementById('authForm').addEventListener('submit', handleLoginSubmit);
   document.getElementById('logoutBtn').addEventListener('click', logout);
+  document.querySelectorAll('[data-market-note-close]').forEach(function(el){
+    el.addEventListener('click', closeMarketNoteModal);
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') closeMarketNoteModal();
+  });
   document.getElementById('refreshBtn').addEventListener('click', function(){
     if(!state.accountId) return;
     loadMetaAndData();

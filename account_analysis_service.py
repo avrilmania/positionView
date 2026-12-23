@@ -30,8 +30,7 @@ FUTURES_RE = re.compile(r'^([A-Za-z]+)(\d{3,4})')
 INDEX_PRODUCTS = {'IO', 'MO', 'HO'}
 
 # 仅在无法从持仓快照的 期权市值 / 最新价 / 总持仓 推算乘数时使用的兜底表
-STATIC_MULTIPLIERS = {
-    'IO': 100, 'MO': 100, 'HO': 100,
+STATIC_MULTIPLIERS = {    'IO': 100, 'MO': 100, 'HO': 100,
     'CU': 5, 'AL': 5, 'ZN': 5, 'PB': 5, 'NI': 1, 'SN': 1, 'AU': 1000, 'AG': 15,
     'RB': 10, 'WR': 10, 'HC': 10, 'SS': 5, 'BU': 10, 'RU': 10, 'SP': 10, 'FU': 10,
     'SC': 1000, 'LU': 10, 'NR': 10, 'BC': 5, 'AO': 20, 'BR': 5, 'EC': 50,
@@ -1876,6 +1875,90 @@ class AccountAnalysisService:
                 epi['end_date'] = ev['date']
                 epi['status'] = 'completed'
                 active_epi.pop(underlying, None)
+
+        # 同一标的“平旧腿 → 空仓 → 同交易日内再开新腿”（滚动换腿/移仓）仍属于同一波交易：
+        # 前一个回合最后一笔成交与下一个回合第一笔成交属于同一交易日（含夜盘与白盘）时合并。
+        def _episode_trade_dt(t):
+            dt = t.get('datetime')
+            if isinstance(dt, datetime):
+                return dt
+            d = t.get('date')
+            if isinstance(d, date):
+                return datetime(d.year, d.month, d.day, 15, 0, 0)
+            return None
+
+        def _episode_bounds(epi):
+            dts = [_episode_trade_dt(t) for t in (epi.get('trades') or [])]
+            dts = [d for d in dts if d is not None]
+            if dts:
+                return min(dts), max(dts)
+            ed = epi.get('end_date')
+            if isinstance(ed, date):
+                dt = datetime(ed.year, ed.month, ed.day, 15, 0, 0)
+                return dt, dt
+            return None, None
+
+        def _episode_trade_dates(epi):
+            trades = epi.get('trades') or []
+            if trades:
+                ordered = sorted(
+                    trades,
+                    key=lambda t: (t.get('datetime') or datetime.combine(t['date'], datetime.min.time()), t.get('seq') or 0)
+                )
+                first_d = ordered[0].get('date')
+                last_d = ordered[-1].get('date')
+                if isinstance(first_d, date) and isinstance(last_d, date):
+                    return first_d, last_d
+                return first_d, last_d
+            ed = epi.get('end_date')
+            return ed, ed
+
+        def _merge_episode_into(acc, nxt):
+            acc['trades'] = sorted(
+                (acc.get('trades') or []) + (nxt.get('trades') or []),
+                key=lambda t: (t.get('datetime') or datetime.combine(t['date'], datetime.min.time()), t.get('seq') or 0)
+            )
+            acc['fees'] = acc.get('fees', 0.0) + nxt.get('fees', 0.0)
+            acc['realized_pnl'] = acc.get('realized_pnl', 0.0) + nxt.get('realized_pnl', 0.0)
+            acc['expiry_pnl'] = acc.get('expiry_pnl', 0.0) + nxt.get('expiry_pnl', 0.0)
+            acc['has_expiry'] = bool(acc.get('has_expiry') or nxt.get('has_expiry'))
+            acc['missing_open_qty'] = acc.get('missing_open_qty', 0.0) + nxt.get('missing_open_qty', 0.0)
+            acc['missing_open_trades'] = acc.get('missing_open_trades', 0) + nxt.get('missing_open_trades', 0)
+            acc['contracts'] = set(acc.get('contracts') or set()) | set(nxt.get('contracts') or set())
+            acc['expiry_events'] = sorted(
+                (acc.get('expiry_events') or []) + (nxt.get('expiry_events') or []),
+                key=lambda e: (e.get('date') or date.min, e.get('underlying') or '')
+            )
+            pos = acc.setdefault('positions', {})
+            for code, slot in (nxt.get('positions') or {}).items():
+                cur = pos.setdefault(code, {'买': 0.0, '卖': 0.0})
+                cur['买'] = cur.get('买', 0.0) + slot.get('买', 0.0)
+                cur['卖'] = cur.get('卖', 0.0) + slot.get('卖', 0.0)
+            acc['start_date'] = min(acc.get('start_date'), nxt.get('start_date')) if acc.get('start_date') else nxt.get('start_date')
+            acc['end_date'] = nxt.get('end_date')
+            acc['status'] = nxt.get('status')
+            acc['incomplete'] = bool(acc.get('incomplete') or nxt.get('incomplete'))
+
+        merge_groups = defaultdict(list)
+        for epi in episodes:
+            if epi.get('market') == 'commodity' and not epi.get('incomplete'):
+                merge_groups[epi.get('underlying')].append(epi)
+        removed_ep_ids = set()
+        for underlying, group_eps in merge_groups.items():
+            if len(group_eps) < 2:
+                continue
+            group_eps.sort(key=lambda e: ((_episode_bounds(e)[0] or datetime.max), e.get('id')))
+            acc = group_eps[0]
+            for nxt in group_eps[1:]:
+                acc_first_d, acc_last_d = _episode_trade_dates(acc)
+                nxt_first_d, nxt_last_d = _episode_trade_dates(nxt)
+                if acc_last_d is not None and nxt_first_d is not None and acc_last_d == nxt_first_d:
+                    _merge_episode_into(acc, nxt)
+                    removed_ep_ids.add(nxt.get('id'))
+                else:
+                    acc = nxt
+        if removed_ep_ids:
+            episodes[:] = [e for e in episodes if e.get('id') not in removed_ep_ids]
 
         # 计算回合净盈亏；只要回合内有开仓记录，即使个别平仓未匹配到开仓，
         # 仍视为可统计回合并记录 missing_open 异常（真正的“窗口前持仓”仅指没有开仓的回合）。

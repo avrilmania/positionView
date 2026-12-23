@@ -20,6 +20,7 @@ import bcrypt
 import sys
 import shutil
 from account_analysis_service import AccountAnalysisService
+from episode_kline_service import EpisodeKlineService
 
 # 添加 src 目录到路径
 src_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src')
@@ -36,6 +37,8 @@ EXCHANGE_MAPPING_FILE = os.path.join(DATA_DIR, 'exchange_mapping.json')
 
 # 账户分析服务
 analysis_service = AccountAnalysisService(DATA_DIR)
+# 回合明细联动 K 线服务（PythonGO 数据桥接 + 本地缓存）
+kline_service = EpisodeKlineService(analysis_service, DATA_DIR)
 
 # 目录监控配置文件
 def get_account_dir(account):
@@ -635,6 +638,79 @@ def account_analysis_episode_detail():
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': f'回合明细加载失败: {e}'}), 500
+
+
+@app.route('/api/account_analysis/episode_kline')
+def account_analysis_episode_kline():
+    """回合明细联动：标的日线（90根窗口）+ 全部成交的1分钟参考价标记"""
+    try:
+        account = request.args.get('account', 'default')
+        source = request.args.get('source', 'csv')
+        episode_id = request.args.get('id')
+        scope = request.args.get('scope', 'window')
+        retry = request.args.get('retry', '0') in ('1', 'true', 'True')
+        if episode_id is None or episode_id == '':
+            return jsonify({'success': False, 'error': '缺少回合 ID'}), 400
+        data = kline_service.get_episode_kline(account, source, episode_id, scope=scope, retry=retry)
+        return jsonify({'success': True, 'data': data})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'K线数据加载失败: {e}'}), 500
+
+
+@app.route('/api/account_analysis/market_note')
+def account_analysis_market_note():
+    """K 线点击弹窗：按日期与标的合约返回当日行情图片和行情点评"""
+    try:
+        account = request.args.get('account', 'default')
+        day = request.args.get('date')
+        contract = request.args.get('contract')
+        if not day or not contract:
+            return jsonify({'success': False, 'error': '缺少日期或合约代码'}), 400
+        data = kline_service.get_market_note(account, day, contract)
+        return jsonify({'success': True, 'data': data})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'行情图片/点评加载失败: {e}'}), 500
+
+
+@app.route('/api/kline/tasks/next', methods=['GET'])
+def kline_task_next():
+    """PythonGO 数据桥接策略：领取待拉取的 K 线任务（后端统一限流）"""
+    token = request.headers.get('X-Kline-Token', '')
+    if not kline_service.check_token(token):
+        return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    try:
+        task = kline_service.next_task()
+        return jsonify({'success': True, 'data': {'task': task}})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'任务领取失败: {e}'}), 500
+
+
+@app.route('/api/kline/tasks/result', methods=['POST'])
+def kline_task_result():
+    """PythonGO 数据桥接策略：回传 K 线拉取结果"""
+    token = request.headers.get('X-Kline-Token', '')
+    if not kline_service.check_token(token):
+        return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    try:
+        payload = request.get_json(silent=True)
+        result = kline_service.submit_result(payload or {})
+        return jsonify({'success': True, 'data': result})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': f'任务结果处理失败: {e}'}), 500
 
 def get_option_multiplier(symbol):
     """
