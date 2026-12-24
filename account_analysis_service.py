@@ -635,13 +635,42 @@ def _load_report_cf(path):
 # 统计计算
 # ============================================================
 
+def _wilson_interval(wins, n, z=1.96):
+    """Wilson 95% 胜率置信区间（返回百分比）。"""
+    if n <= 0:
+        return 0.0, 0.0
+    p = wins / n
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    half = z * ((p * (1.0 - p) / n + z * z / (4.0 * n * n)) ** 0.5) / denom
+    low = max(0.0, center - half) * 100.0
+    high = min(1.0, center + half) * 100.0
+    return low, high
+
+
+def _sample_grade(n, wins, losses):
+    if n <= 0:
+        return '无样本'
+    if n < 10:
+        return '样本较少'
+    if wins < 3 or losses < 3:
+        return '单边样本'
+    if n < 30:
+        return '初步参考'
+    if n < 100:
+        return '较可靠'
+    return '样本充分'
+
+
 def _calc_stats(nets):
     n = len(nets)
     if n == 0:
         return {
-            'n': 0, 'wins': 0, 'winRate': 0.0, 'avgWin': 0.0, 'avgLoss': 0.0,
+            'n': 0, 'wins': 0, 'losses': 0, 'winRate': 0.0, 'avgWin': 0.0, 'avgLoss': 0.0,
             'payoff': 0.0, 'pf': 0.0, 'expectancy': 0.0,
-            'maxWin': 0.0, 'maxLoss': 0.0, 'sum': 0.0
+            'maxWin': 0.0, 'maxLoss': 0.0, 'sum': 0.0,
+            'breakevenWinRate': 0.0, 'edge': 0.0,
+            'winRateLow': 0.0, 'winRateHigh': 0.0, 'sampleGrade': '无样本',
         }
     wins = [v for v in nets if v > 0]
     losses = [v for v in nets if v < 0]
@@ -652,10 +681,19 @@ def _calc_stats(nets):
     payoff = (avg_win / avg_loss) if avg_loss > 0 else (99.0 if wins else 0.0)
     pf = (sum_win / sum_loss) if sum_loss > 0 else (99.0 if wins else 0.0)
     total = sum_win - sum_loss
+    win_rate = len(wins) / n * 100.0
+    if not losses:
+        breakeven = 0.0
+    elif not wins:
+        breakeven = 100.0
+    else:
+        breakeven = 1.0 / (1.0 + payoff) * 100.0
+    ci_low, ci_high = _wilson_interval(len(wins), n)
     return {
         'n': n,
         'wins': len(wins),
-        'winRate': len(wins) / n * 100.0,
+        'losses': len(losses),
+        'winRate': win_rate,
         'avgWin': avg_win,
         'avgLoss': avg_loss,
         'payoff': payoff,
@@ -663,7 +701,12 @@ def _calc_stats(nets):
         'expectancy': total / n,
         'maxWin': max(wins) if wins else 0.0,
         'maxLoss': min(losses) if losses else 0.0,
-        'sum': total
+        'sum': total,
+        'breakevenWinRate': breakeven,
+        'edge': win_rate - breakeven,
+        'winRateLow': ci_low,
+        'winRateHigh': ci_high,
+        'sampleGrade': _sample_grade(n, len(wins), len(losses)),
     }
 
 
@@ -2595,12 +2638,19 @@ class AccountAnalysisService:
                 'composition': composition,
                 'n': st['n'],
                 'wins': st['wins'],
+                'losses': st['losses'],
                 'winRate': st['winRate'],
                 'payoff': st['payoff'],
                 'pf': st['pf'],
                 'avgWin': st['avgWin'],
                 'avgLoss': st['avgLoss'],
                 'net': st['sum'],
+                'expectancy': st['expectancy'],
+                'breakevenWinRate': st['breakevenWinRate'],
+                'edge': st['edge'],
+                'winRateLow': st['winRateLow'],
+                'winRateHigh': st['winRateHigh'],
+                'sampleGrade': st['sampleGrade'],
             })
 
         product_stats.sort(key=lambda p: p['net'], reverse=True)
@@ -2877,10 +2927,16 @@ class AccountAnalysisService:
             'returnsView': returns_view,
             'tradingDays': trading_days,
             'comm': {
-                'n': comm_stats['n'], 'winRate': _round2(comm_stats['winRate']),
+                'n': comm_stats['n'], 'wins': comm_stats.get('wins', 0), 'losses': comm_stats.get('losses', 0),
+                'winRate': _round2(comm_stats['winRate']),
                 'avgWin': _round2(comm_stats['avgWin']), 'avgLoss': _round2(comm_stats['avgLoss']),
                 'payoff': _round2(comm_stats['payoff']), 'pf': _round2(comm_stats['pf']),
                 'expectancy': _round2(comm_stats['expectancy']),
+                'breakevenWinRate': _round2(comm_stats.get('breakevenWinRate', 0.0)),
+                'edge': _round2(comm_stats.get('edge', 0.0)),
+                'winRateLow': _round2(comm_stats.get('winRateLow', 0.0)),
+                'winRateHigh': _round2(comm_stats.get('winRateHigh', 0.0)),
+                'sampleGrade': comm_stats.get('sampleGrade', '无样本'),
                 'maxWin': _round2(comm_stats['maxWin']), 'maxLoss': _round2(comm_stats['maxLoss']),
                 'sum': _round2(comm_stats['sum']),
             },
@@ -2891,10 +2947,16 @@ class AccountAnalysisService:
             'commHolding': len(holding_eps),
             'commIncomplete': len(incomplete_touch),
             'stock': {
-                'n': stock_stats['n'], 'winRate': _round2(stock_stats['winRate']),
+                'n': stock_stats['n'], 'wins': stock_stats.get('wins', 0), 'losses': stock_stats.get('losses', 0),
+                'winRate': _round2(stock_stats['winRate']),
                 'avgWin': _round2(stock_stats['avgWin']), 'avgLoss': _round2(stock_stats['avgLoss']),
                 'payoff': _round2(stock_stats['payoff']), 'pf': _round2(stock_stats['pf']),
                 'expectancy': _round2(stock_stats['expectancy']),
+                'breakevenWinRate': _round2(stock_stats.get('breakevenWinRate', 0.0)),
+                'edge': _round2(stock_stats.get('edge', 0.0)),
+                'winRateLow': _round2(stock_stats.get('winRateLow', 0.0)),
+                'winRateHigh': _round2(stock_stats.get('winRateHigh', 0.0)),
+                'sampleGrade': stock_stats.get('sampleGrade', '无样本'),
                 'maxWin': _round2(stock_stats['maxWin']), 'maxLoss': _round2(stock_stats['maxLoss']),
                 'sum': _round2(stock_stats['sum']),
             },
@@ -2921,10 +2983,16 @@ class AccountAnalysisService:
                 {
                     'name': p['name'], 'kind': p['kind'], 'basis': p['basis'], 'tone': p['tone'],
                     'composition': p.get('composition', ''),
-                    'n': p['n'], 'wins': p['wins'],
+                    'n': p['n'], 'wins': p['wins'], 'losses': p.get('losses', p['n'] - p['wins']),
                     'winRate': _round2(p['winRate']), 'payoff': _round2(p['payoff']),
                     'pf': _round2(p['pf']), 'avgWin': _round2(p['avgWin']),
                     'avgLoss': _round2(p['avgLoss']), 'net': _round2(p['net']),
+                    'expectancy': _round2(p.get('expectancy', 0.0)),
+                    'breakevenWinRate': _round2(p.get('breakevenWinRate', 0.0)),
+                    'edge': _round2(p.get('edge', 0.0)),
+                    'winRateLow': _round2(p.get('winRateLow', 0.0)),
+                    'winRateHigh': _round2(p.get('winRateHigh', 0.0)),
+                    'sampleGrade': p.get('sampleGrade', '无样本'),
                 } for p in product_stats
             ],
             'risk': {

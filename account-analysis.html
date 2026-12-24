@@ -478,6 +478,8 @@ body.loading .loading-bar{opacity:1;width:70%;animation:loadingSlide 1.2s ease-i
 .chart-tooltip .tip-row{display:flex;justify-content:space-between;gap:16px;font-size:11.5px;color:var(--muted);line-height:1.75}
 .chart-tooltip .tip-row strong{color:#dbeafe;font-weight:600;font-variant-numeric:tabular-nums}
 .metric-chart-svg{min-width:720px}
+.matrix-chart-svg{min-width:720px}
+.cell-sub{font-size:9.8px;color:var(--dim);line-height:1.35;margin-top:2px;white-space:nowrap}
 .metric-hit{cursor:pointer}
 .metric-chart-block{margin-top:8px}
 .metric-chart-block:first-of-type{margin-top:2px}
@@ -1015,6 +1017,9 @@ body.market-note-open{overflow:hidden}
               <th class="sortable" data-sort-key="winRate" tabindex="0" title="点击排序"><span class="th-sort"><span>胜率</span><span class="sort-ind"></span></span></th>
               <th class="num sortable" data-sort-key="payoff" tabindex="0" title="点击排序"><span class="th-sort"><span>盈亏比</span><span class="sort-ind"></span></span></th>
               <th class="num sortable" data-sort-key="pf" tabindex="0" title="点击排序"><span class="th-sort"><span>Profit Factor</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="breakevenWinRate" tabindex="0" title="按当前盈亏比实现正期望所需的最低胜率；点击排序"><span class="th-sort"><span>平衡胜率</span><span class="sort-ind"></span></span></th>
+              <th class="num sortable" data-sort-key="edge" tabindex="0" title="实际胜率 − 平衡胜率；大于 0 为正期望；点击排序"><span class="th-sort"><span>安全垫</span><span class="sort-ind"></span></span></th>
+              <th class="sortable" data-sort-key="grade" tabindex="0" title="综合样本量、盈利/亏损样本数评估可信度；点击排序"><span class="th-sort"><span>样本评估</span><span class="sort-ind"></span></span></th>
               <th class="num sortable" data-sort-key="avgWin" tabindex="0" title="点击排序"><span class="th-sort"><span>平均盈利</span><span class="sort-ind"></span></span></th>
               <th class="num sortable" data-sort-key="avgLoss" tabindex="0" title="点击排序"><span class="th-sort"><span>平均亏损</span><span class="sort-ind"></span></span></th>
               <th class="num sortable" data-sort-key="net" tabindex="0" title="点击排序"><span class="th-sort"><span>净盈亏</span><span class="sort-ind"></span></span></th>
@@ -1023,7 +1028,7 @@ body.market-note-open{overflow:hidden}
           <tbody id="productStatsBody"></tbody>
         </table>
       </div>
-      <div class="card-foot">胜率 = 净盈亏 &gt; 0 的样本数 / 样本总数；盈亏比 = 平均盈利 / 平均亏损；Profit Factor = 总盈利 / 总亏损。同一品种的商品期权回合、股指期权平仓单与期货平仓单样本合并计算，标签显示样本口径（「合并口径」表示同时包含期权与期货样本，悬停可查看构成）；期货不计入上方期权 KPI 样本。</div>
+      <div class="card-foot">胜率 = 净盈亏 &gt; 0 的样本数 / 样本总数，下方小字为 Wilson 95% 胜率置信区间；盈亏比 = 平均盈利 / 平均亏损；Profit Factor = 总盈利 / 总亏损。<strong>平衡胜率</strong> = 1 / (1 + 盈亏比)，表示按当前盈亏比实现不亏不赚所需的最低胜率；<strong>安全垫</strong> = 实际胜率 − 平衡胜率，大于 0 为正期望。<strong>样本评估</strong>按样本数及盈利/亏损样本情况划分：样本较少 / 单边样本 / 初步参考 / 较可靠 / 样本充分。同一品种的商品期权回合、股指期权平仓单与期货平仓单样本合并计算，标签显示样本口径（「合并口径」表示同时包含期权与期货样本，悬停可查看构成）；期货不计入上方期权 KPI 样本。</div>
     </article>
 
     <article class="card" id="product-metric-card">
@@ -1062,6 +1067,21 @@ body.market-note-open{overflow:hidden}
         </div>
       </div>
       <div class="card-foot" id="productMetricFoot"></div>
+    </article>
+
+    <article class="card" id="product-matrix-card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">品种三要素评估矩阵</div>
+          <div class="card-sub">横轴胜率 · 纵轴盈亏比 · 气泡大小 = 样本数 · 颜色 = 净盈亏（红盈绿亏）· 橙色虚线 = 盈亏平衡线（PF=1）· 悬停查看完整评估</div>
+        </div>
+        <span class="badge badge-muted">虚线以上为正期望 · 样本不足气泡半透明</span>
+      </div>
+      <div class="rank-chart-wrap">
+        <div class="rank-chart-scroll" id="productMatrixChart"></div>
+        <div class="chart-tooltip" id="productMatrixTooltip" hidden></div>
+      </div>
+      <div class="card-foot" id="productMatrixFoot"></div>
     </article>
   </section>
 
@@ -1185,6 +1205,6 @@ body.market-note-open{overflow:hidden}
   </div>
 </div>
 
-<script src="js/account-analysis.js?v=20261224a"></script>
+<script src="js/account-analysis.js?v=20261224c"></script>
 </body>
 </html>

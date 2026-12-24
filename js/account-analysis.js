@@ -1171,7 +1171,9 @@ function defaultSortDir(tableKey, key){
     return { product: 'asc', start: 'desc', end: 'desc', legs: 'desc', fee: 'desc', pnl: 'desc', days: 'desc', note: 'asc' }[key] || 'desc';
   }
   if(tableKey === 'productStats'){
-    return { name: 'asc', basis: 'asc', n: 'desc', winRate: 'desc', payoff: 'desc', pf: 'desc', avgWin: 'desc', avgLoss: 'desc', net: 'desc' }[key] || 'desc';
+    return { name: 'asc', basis: 'asc', n: 'desc', winRate: 'desc', payoff: 'desc', pf: 'desc',
+      breakevenWinRate: 'asc', edge: 'desc', grade: 'desc',
+      avgWin: 'desc', avgLoss: 'desc', net: 'desc' }[key] || 'desc';
   }
   if(tableKey === 'expiry'){
     return { market: 'asc', date: 'desc', legs: 'asc', lots: 'desc', method: 'asc', gross: 'desc', premium: 'desc', net: 'desc', check: 'desc', diff: 'desc', bucket: 'asc' }[key] || 'desc';
@@ -1186,6 +1188,11 @@ function productStatsSortValue(key){
     winRate: function(p){ return Number(p.winRate) || 0; },
     payoff: function(p){ return Number(p.payoff) || 0; },
     pf: function(p){ return Number(p.pf) || 0; },
+    breakevenWinRate: function(p){ return Number(withStatInsights(p).breakevenWinRate) || 0; },
+    edge: function(p){ return Number(withStatInsights(p).edge) || 0; },
+    grade: function(p){
+      return { '无样本': 0, '样本较少': 1, '单边样本': 2, '初步参考': 3, '较可靠': 4, '样本充分': 5 }[withStatInsights(p).sampleGrade] || 0;
+    },
     avgWin: function(p){ return Number(p.avgWin) || 0; },
     avgLoss: function(p){ return Number(p.avgLoss) || 0; },
     net: function(p){ return Number(p.net) || 0; }
@@ -1208,11 +1215,69 @@ function expirySortValue(key){
   };
   return map[key] || map.date;
 }
+function calcStatInsights(n, wins, losses, winRate, payoff){
+  n = Number(n) || 0;
+  wins = Number(wins) || 0;
+  losses = (losses === null || losses === undefined) ? Math.max(0, n - wins) : (Number(losses) || 0);
+  winRate = Number(winRate) || 0;
+  payoff = Number(payoff) || 0;
+  let breakeven = 0;
+  if(n > 0){
+    if(losses <= 0) breakeven = 0;
+    else if(wins <= 0) breakeven = 100;
+    else breakeven = 100 / (1 + Math.max(payoff, 1e-9));
+  }
+  let low = 0, high = 0;
+  if(n > 0){
+    const p = Math.min(1, Math.max(0, wins / n));
+    const z = 1.96;
+    const denom = 1 + z * z / n;
+    const center = (p + z * z / (2 * n)) / denom;
+    const half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom;
+    low = Math.max(0, center - half) * 100;
+    high = Math.min(1, center + half) * 100;
+  }
+  let grade = '无样本';
+  if(n > 0){
+    if(n < 10) grade = '样本较少';
+    else if(wins < 3 || losses < 3) grade = '单边样本';
+    else if(n < 30) grade = '初步参考';
+    else if(n < 100) grade = '较可靠';
+    else grade = '样本充分';
+  }
+  return {
+    breakevenWinRate: breakeven,
+    edge: winRate - breakeven,
+    winRateLow: low,
+    winRateHigh: high,
+    sampleGrade: grade
+  };
+}
+
+function withStatInsights(obj){
+  if(!obj) return obj;
+  if(obj.breakevenWinRate !== undefined && obj.breakevenWinRate !== null &&
+     obj.winRateLow !== undefined && obj.winRateLow !== null){
+    return obj;
+  }
+  const ins = calcStatInsights(obj.n, obj.wins, obj.losses, obj.winRate, obj.payoff);
+  return Object.assign({}, obj, ins);
+}
+
+function sampleGradeTone(g){
+  if(g === '样本充分') return 'tag-blue';
+  if(g === '较可靠') return 'tag-green';
+  if(g === '初步参考') return 'tag-amber';
+  if(g === '单边样本' || g === '样本较少') return 'tag-red';
+  return 'tag-muted';
+}
+
 function calcListStats(rows, valFn){
   const nets = rows.map(valFn);
   const n = nets.length;
   if(!n){
-    return { n: 0, wins: 0, winRate: 0, payoff: 0, sum: 0 };
+    return { n: 0, wins: 0, losses: 0, winRate: 0, payoff: 0, sum: 0,
+      breakevenWinRate: 0, edge: 0, winRateLow: 0, winRateHigh: 0, sampleGrade: '无样本' };
   }
   const wins = nets.filter(function(v){ return v > 0; });
   const losses = nets.filter(function(v){ return v < 0; });
@@ -1221,16 +1286,20 @@ function calcListStats(rows, valFn){
   const avgWin = wins.length ? sumWin / wins.length : 0;
   const avgLoss = losses.length ? sumLoss / losses.length : 0;
   const payoff = avgLoss > 0 ? (avgWin / avgLoss) : (wins.length ? 99 : 0);
-  return {
+  const winRate = wins.length / n * 100;
+  const ins = calcStatInsights(n, wins.length, losses.length, winRate, payoff);
+  return Object.assign({
     n: n,
     wins: wins.length,
-    winRate: wins.length / n * 100,
+    losses: losses.length,
+    winRate: winRate,
     payoff: payoff,
     sum: sumWin - sumLoss
-  };
+  }, ins);
 }
 function renderVarietyStats(el, label, st){
   if(!el) return;
+  st = withStatInsights(st);
   if(!st.n){
     el.innerHTML = '<span class="stat-chip">' + escapeHtml(label) + '</span>' +
       '<span class="stat-chip">样本 <strong>0</strong></span>' +
@@ -1238,17 +1307,22 @@ function renderVarietyStats(el, label, st){
       '<span class="stat-chip">盈亏比 <strong>—</strong></span>';
     return;
   }
+  const edge = Number(st.edge) || 0;
   el.innerHTML =
     '<span class="stat-chip">' + escapeHtml(label) + '</span>' +
     '<span class="stat-chip">样本 <strong>' + nf0.format(st.n) + '</strong></span>' +
     '<span class="stat-chip">胜率 <strong>' + st.winRate.toFixed(1) + '%</strong></span>' +
     '<span class="stat-chip">盈亏比 <strong>' + st.payoff.toFixed(2) + '</strong></span>' +
+    '<span class="stat-chip">平衡胜率 <strong>' + Number(st.breakevenWinRate || 0).toFixed(1) + '%</strong></span>' +
+    '<span class="stat-chip">安全垫 <strong class="' + (edge >= 0 ? 'tone-up' : 'tone-down') + '">' + (edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct</strong></span>' +
+    '<span class="stat-chip">样本评估 <strong>' + escapeHtml(st.sampleGrade || '—') + '</strong></span>' +
     '<span class="stat-chip">净盈亏 <strong class="' + toneClass(st.sum) + '">' + money(st.sum, 2) + '</strong></span>';
 }
 
 function renderCommodity(m){
-  const c = m.comm;
+  const c = withStatInsights(m.comm);
   const n = c.n;
+  const edge = Number(c.edge) || 0;
   const stats = [
     miniStatHTML('完成回合', nf0.format(n), '已平仓回合'),
     miniStatHTML('胜率', ratioOrDash(c.winRate, n, 1) + (n ? '%' : ''), '净盈亏 &gt; 0'),
@@ -1257,7 +1331,11 @@ function renderCommodity(m){
     miniStatHTML('期望值', moneyOrDash(c.expectancy, n, 2), '每回合', n ? toneClass(c.expectancy) : ''),
     miniStatHTML('平均盈利', moneyOrDash(c.avgWin, n, 2), '盈利回合', n ? 'tone-up' : ''),
     miniStatHTML('平均亏损', n ? '-' + money(c.avgLoss, 2, false) : '—', '亏损回合', n ? 'tone-down' : ''),
-    miniStatHTML('平均持仓', n ? m.avgHold.toFixed(1) + ' 天' : '—', '开仓 → 归零')
+    miniStatHTML('平均持仓', n ? m.avgHold.toFixed(1) + ' 天' : '—', '开仓 → 归零'),
+    miniStatHTML('盈亏平衡胜率', n ? c.breakevenWinRate.toFixed(1) + '%' : '—', '按当前盈亏比需要的最低胜率'),
+    miniStatHTML('胜率安全垫', n ? ((edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct') : '—', '实际胜率 − 平衡胜率', n ? (edge >= 0 ? 'tone-up' : 'tone-down') : ''),
+    miniStatHTML('胜率 95% 区间', n ? (c.winRateLow.toFixed(1) + '%–' + c.winRateHigh.toFixed(1) + '%') : '—', 'Wilson 置信区间 · 样本 ' + nf0.format(n)),
+    miniStatHTML('样本评估', n ? escapeHtml(c.sampleGrade) : '—', '盈利 ' + nf0.format(c.wins || 0) + ' / 亏损 ' + nf0.format(c.losses || 0))
   ];
   document.getElementById('commStats').innerHTML = stats.join('');
   document.getElementById('commCumChart').innerHTML = renderCumChartSVG(m.commPnlSeries);
@@ -2634,8 +2712,9 @@ function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
 }
 
 function renderStock(m){
-  const s = m.stock;
+  const s = withStatInsights(m.stock);
   const n = s.n;
+  const edge = Number(s.edge) || 0;
   const stats = [
     miniStatHTML('单子笔数', nf0.format(n), '日均 ' + (n && m.tradingDays ? (n / m.tradingDays).toFixed(1) + ' 笔' : '—')),
     miniStatHTML('胜率', ratioOrDash(s.winRate, n, 1) + (n ? '%' : ''), '净盈亏 &gt; 0'),
@@ -2644,7 +2723,11 @@ function renderStock(m){
     miniStatHTML('期望值', moneyOrDash(s.expectancy, n, 2), '每笔单子', n ? toneClass(s.expectancy) : ''),
     miniStatHTML('平均盈利', moneyOrDash(s.avgWin, n, 2), '盈利单子', n ? 'tone-up' : ''),
     miniStatHTML('平均亏损', n ? '-' + money(s.avgLoss, 2, false) : '—', '亏损单子', n ? 'tone-down' : ''),
-    miniStatHTML('最大单笔亏损', n ? money(s.maxLoss, 2) : '—', '单笔最大亏损', n ? 'tone-down' : '')
+    miniStatHTML('最大单笔亏损', n ? money(s.maxLoss, 2) : '—', '单笔最大亏损', n ? 'tone-down' : ''),
+    miniStatHTML('盈亏平衡胜率', n ? s.breakevenWinRate.toFixed(1) + '%' : '—', '按当前盈亏比需要的最低胜率'),
+    miniStatHTML('胜率安全垫', n ? ((edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct') : '—', '实际胜率 − 平衡胜率', n ? (edge >= 0 ? 'tone-up' : 'tone-down') : ''),
+    miniStatHTML('胜率 95% 区间', n ? (s.winRateLow.toFixed(1) + '%–' + s.winRateHigh.toFixed(1) + '%') : '—', 'Wilson 置信区间 · 样本 ' + nf0.format(n)),
+    miniStatHTML('样本评估', n ? escapeHtml(s.sampleGrade) : '—', '盈利 ' + nf0.format(s.wins || 0) + ' / 亏损 ' + nf0.format(s.losses || 0))
   ];
   document.getElementById('stockStats').innerHTML = stats.join('');
   document.getElementById('stockCumChart').innerHTML = renderCumChartSVG(m.stockPnlSeries);
@@ -2887,6 +2970,7 @@ function renderProductMetricChartSVG(products, metric){
 
   let bars = '', labels = '', hits = '';
   products.forEach(function(p, i){
+    const pIns = withStatInsights(p);
     const cx = pl + slot * (i + 0.5);
     const raw = isWin ? Math.max(0, Math.min(100, Number(p.winRate) || 0)) : (Number(p.payoff) || 0);
     const inf = !isWin && raw >= 90;
@@ -2902,10 +2986,13 @@ function renderProductMetricChartSVG(products, metric){
     labels += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="#8c99a6" font-size="' + fontSize.toFixed(1) + '">' + escapeHtml(p.name) + '</text>';
     hits += '<rect class="metric-hit" x="' + (pl + slot * i).toFixed(1) + '" y="' + pt + '" width="' + slot.toFixed(1) + '" height="' + plotH + '" fill="transparent"' +
       ' data-name="' + escapeAttr(p.name) + '"' +
-      ' data-winrate="' + (Number(p.winRate) || 0) + '"' +
-      ' data-payoff="' + (Number(p.payoff) || 0) + '"' +
-      ' data-n="' + (Number(p.n) || 0) + '"' +
-      ' data-net="' + (Number(p.net) || 0) + '"></rect>';
+      ' data-basis="' + escapeAttr((pIns.basis || '') + (pIns.composition ? ' · ' + pIns.composition : '')) + '"' +
+      ' data-winrate="' + (Number(pIns.winRate) || 0) + '"' +
+      ' data-payoff="' + (Number(pIns.payoff) || 0) + '"' +
+      ' data-n="' + (Number(pIns.n) || 0) + '"' +
+      ' data-wins="' + (Number(pIns.wins) || 0) + '"' +
+      ' data-losses="' + (Number(pIns.losses) || 0) + '"' +
+      ' data-net="' + (Number(pIns.net) || 0) + '"></rect>';
   });
 
   return '<svg class="chart-svg metric-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (isWin ? '各品种胜率对比' : '各品种盈亏比对比') + '">' +
@@ -2932,11 +3019,18 @@ function bindMetricTooltips(host, tip){
       const n = parseInt(el.getAttribute('data-n'), 10) || 0;
       const net = parseFloat(el.getAttribute('data-net'));
       const poTxt = po >= 90 ? '∞（无亏损样本）' : po.toFixed(2);
+      const stat = withStatInsights({
+        n: n, wins: Math.round((Number(el.getAttribute('data-wins')) || 0)),
+        losses: Math.round((Number(el.getAttribute('data-losses')) || 0)),
+        winRate: wr, payoff: po
+      });
       tip.innerHTML =
         '<div class="tip-name">' + escapeHtml(name) + '</div>' +
         '<div class="tip-row"><span>胜率</span><strong>' + wr.toFixed(1) + '%</strong></div>' +
         '<div class="tip-row"><span>盈亏比</span><strong>' + poTxt + '</strong></div>' +
-        '<div class="tip-row"><span>样本数</span><strong>' + nf0.format(n) + '</strong></div>' +
+        '<div class="tip-row"><span>样本数 / 评估</span><strong>' + nf0.format(n) + ' · ' + escapeHtml(stat.sampleGrade || '—') + '</strong></div>' +
+        '<div class="tip-row"><span>平衡胜率 / 安全垫</span><strong>' + Number(stat.breakevenWinRate || 0).toFixed(1) + '% / ' +
+          ((Number(stat.edge) >= 0 ? '+' : '') + Number(stat.edge || 0).toFixed(1)) + 'pct</strong></div>' +
         '<div class="tip-row"><span>净盈亏</span><strong class="' + toneClass(net) + '">' + money(net, 2) + '</strong></div>';
       tip.hidden = false;
       moveTip(ev);
@@ -2944,6 +3038,175 @@ function bindMetricTooltips(host, tip){
     el.addEventListener('mousemove', moveTip);
     el.addEventListener('mouseleave', function(){ tip.hidden = true; });
   });
+}
+
+function renderProductMatrixSVG(products){
+  const items = products.filter(function(p){ return (Number(p.n) || 0) > 0; }).map(withStatInsights);
+  if(!items.length) return '<div class="empty-state">所选区间暂无品种交易统计</div>';
+  const W = 920, H = 430, pl = 52, pr = 18, pt = 22, pb = 44;
+  const plotW = W - pl - pr, plotH = H - pt - pb;
+  let maxNormal = 1;
+  items.forEach(function(p){
+    const v = Number(p.payoff) || 0;
+    if(v < 90 && v > maxNormal) maxNormal = v;
+  });
+  const cap = Math.max(2, Math.min(10, Math.ceil(maxNormal)));
+  let maxN = 1;
+  items.forEach(function(p){ if((Number(p.n) || 0) > maxN) maxN = Number(p.n) || 0; });
+  const xFor = function(p){ return pl + Math.max(0, Math.min(100, Number(p.winRate) || 0)) / 100 * plotW; };
+  const yFor = function(payoff){
+    const v = (Number(payoff) || 0) >= 90 ? cap : Math.max(0, Math.min(cap, Number(payoff) || 0));
+    return pt + plotH * (1 - v / cap);
+  };
+
+  let grid = '';
+  // horizontal payoff grid
+  const yTickCount = 4;
+  for(let k = 0; k <= yTickCount; k++){
+    const val = cap * k / yTickCount;
+    const yy = yFor(val);
+    grid += '<line x1="' + pl + '" y1="' + yy.toFixed(1) + '" x2="' + (W - pr) + '" y2="' + yy.toFixed(1) + '" stroke="#1b2a3d" stroke-dasharray="' + (k === 0 ? '0' : '3 4') + '"/>';
+    grid += '<text x="' + (pl - 7) + '" y="' + (yy + 3.5).toFixed(1) + '" text-anchor="end" fill="#6f8199" font-size="9.5">' + val.toFixed(val === 0 || val === cap ? 0 : 1) + '</text>';
+  }
+  // vertical win-rate grid
+  [0, 25, 50, 75, 100].forEach(function(v){
+    const xx = pl + v / 100 * plotW;
+    grid += '<line x1="' + xx.toFixed(1) + '" y1="' + pt + '" x2="' + xx.toFixed(1) + '" y2="' + (pt + plotH) + '" stroke="#1b2a3d" stroke-dasharray="' + (v === 0 ? '0' : '3 4') + '"/>';
+    grid += '<text x="' + xx.toFixed(1) + '" y="' + (H - 22) + '" text-anchor="middle" fill="#6f8199" font-size="9.5">' + v + '%</text>';
+  });
+  grid += '<text x="' + (pl + plotW / 2).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" fill="#8fa3b8" font-size="10">胜率（%）</text>';
+  grid += '<text x="12" y="' + (pt + plotH / 2).toFixed(1) + '" text-anchor="middle" fill="#8fa3b8" font-size="10" transform="rotate(-90 12 ' + (pt + plotH / 2).toFixed(1) + ')">盈亏比（均盈 / 均亏）</text>';
+
+  // 盈亏平衡曲线: payoff = (1 - p) / p
+  let curvePts = [];
+  const pMin = 1 / (cap + 1);
+  for(let p = Math.max(0.01, pMin); p <= 1.0001; p += 0.01){
+    const pp = Math.min(1, p);
+    const payoff = (1 - pp) / Math.max(pp, 1e-9);
+    if(payoff <= cap + 1e-9) curvePts.push([pl + pp * plotW, yFor(payoff)]);
+  }
+  let curve = '';
+  if(curvePts.length){
+    curve += '<path d="' + buildLinePath(curvePts) + '" fill="none" stroke="#ffb74d" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.8"/>';
+    const lx = Math.min(W - pr - 4, pl + 0.56 * plotW);
+    const ly = Math.max(pt + 14, yFor(1) - 8);
+    curve += '<text x="' + (W - pr - 2) + '" y="' + (pt + 13) + '" text-anchor="end" fill="#c99b62" font-size="9.5">橙色虚线 = 盈亏平衡线（线上为正期望）</text>';
+  }
+
+  // 气泡：每个品种都标出名称
+  let dots = '', labels = '', hits = '';
+  items.forEach(function(p){
+    const cx = xFor(p);
+    const cy = yFor(p.payoff);
+    const n = Number(p.n) || 0;
+    const r = 3.6 + Math.sqrt(Math.max(1, n)) / Math.sqrt(maxN) * 13.5;
+    const positive = (Number(p.net) || 0) >= 0;
+    const fill = positive ? '#f44336' : '#4caf50';
+    const lowSample = (p.sampleGrade === '样本较少' || p.sampleGrade === '单边样本');
+    dots += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + fill + '" fill-opacity="' + (lowSample ? '0.38' : '0.68') + '" stroke="' + fill + '" stroke-opacity="0.85" stroke-width="1.1"/>';
+    if((Number(p.payoff) || 0) >= 90){
+      dots += '<text x="' + cx.toFixed(1) + '" y="' + (cy - r - 3).toFixed(1) + '" text-anchor="middle" fill="#ffd699" font-size="9">∞</text>';
+    }
+    const textW = String(p.name).length * 5.4 + 4;
+    let lx = cx + r + 3;
+    let anchor = 'start';
+    if(lx + textW > W - pr - 2){ lx = cx - r - 3; anchor = 'end'; }
+    labels += '<text x="' + lx.toFixed(1) + '" y="' + (cy + 3).toFixed(1) + '" text-anchor="' + anchor + '" fill="#b8c8da" font-size="8.7" stroke="#0a1018" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke">' + escapeHtml(p.name) + '</text>';
+    hits += '<circle class="matrix-hit" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + Math.max(7, r).toFixed(1) + '" fill="transparent"' +
+      ' data-name="' + escapeAttr(p.name) + '"' +
+      ' data-basis="' + escapeAttr((p.basis || '') + (p.composition ? ' · ' + p.composition : '')) + '"' +
+      ' data-n="' + n + '"' +
+      ' data-winrate="' + (Number(p.winRate) || 0) + '"' +
+      ' data-cilow="' + (Number(p.winRateLow) || 0) + '"' +
+      ' data-cihigh="' + (Number(p.winRateHigh) || 0) + '"' +
+      ' data-payoff="' + (Number(p.payoff) || 0) + '"' +
+      ' data-be="' + (Number(p.breakevenWinRate) || 0) + '"' +
+      ' data-edge="' + (Number(p.edge) || 0) + '"' +
+      ' data-pf="' + (Number(p.pf) || 0) + '"' +
+      ' data-expectancy="' + (Number(p.expectancy) || 0) + '"' +
+      ' data-net="' + (Number(p.net) || 0) + '"' +
+      ' data-grade="' + escapeAttr(p.sampleGrade || '—') + '"></circle>';
+  });
+
+  return '<svg class="chart-svg matrix-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="品种三要素评估矩阵">' +
+    grid + curve + dots + labels + hits + '</svg>';
+}
+
+function bindProductMatrixTooltip(host, tip){
+  if(!tip) return;
+  const wrap = host.closest('.rank-chart-wrap') || host.parentElement;
+  const hits = host.querySelectorAll('.matrix-hit');
+  function moveTip(ev){
+    const rect = wrap.getBoundingClientRect();
+    let x = ev.clientX - rect.left;
+    let y = ev.clientY - rect.top;
+    const tw = tip.offsetWidth || 230;
+    const th = tip.offsetHeight || 180;
+    x = Math.max(8, Math.min(rect.width - tw - 8, x + 14));
+    if(x < 8) x = 8;
+    let top = y - th - 10;
+    if(top < 4) top = Math.min(rect.height - th - 4, y + 16);
+    top = Math.max(4, top);
+    tip.style.left = x + 'px';
+    tip.style.top = top + 'px';
+  }
+  hits.forEach(function(el){
+    el.addEventListener('mouseenter', function(ev){
+      const name = el.getAttribute('data-name');
+      const basis = el.getAttribute('data-basis') || '';
+      const n = parseInt(el.getAttribute('data-n'), 10) || 0;
+      const wr = parseFloat(el.getAttribute('data-winrate'));
+      const low = parseFloat(el.getAttribute('data-cilow'));
+      const high = parseFloat(el.getAttribute('data-cihigh'));
+      const po = parseFloat(el.getAttribute('data-payoff'));
+      const be = parseFloat(el.getAttribute('data-be'));
+      const edge = parseFloat(el.getAttribute('data-edge'));
+      const pf = parseFloat(el.getAttribute('data-pf'));
+      const exp = parseFloat(el.getAttribute('data-expectancy'));
+      const net = parseFloat(el.getAttribute('data-net'));
+      const grade = el.getAttribute('data-grade') || '—';
+      const poTxt = po >= 90 ? '∞' : po.toFixed(2);
+      tip.innerHTML =
+        '<div class="tip-name">' + escapeHtml(name) + '</div>' +
+        (basis ? '<div class="tip-row"><span>口径</span><strong>' + escapeHtml(basis) + '</strong></div>' : '') +
+        '<div class="tip-row"><span>样本数 / 评估</span><strong>' + nf0.format(n) + ' · ' + escapeHtml(grade) + '</strong></div>' +
+        '<div class="tip-row"><span>胜率（95%区间）</span><strong>' + wr.toFixed(1) + '%（' + low.toFixed(1) + '–' + high.toFixed(1) + '%）</strong></div>' +
+        '<div class="tip-row"><span>盈亏比</span><strong>' + poTxt + '</strong></div>' +
+        '<div class="tip-row"><span>平衡胜率</span><strong>' + be.toFixed(1) + '%</strong></div>' +
+        '<div class="tip-row"><span>安全垫</span><strong class="' + (edge >= 0 ? 'tone-up' : 'tone-down') + '">' + (edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct</strong></div>' +
+        '<div class="tip-row"><span>Profit Factor</span><strong>' + pf.toFixed(2) + '</strong></div>' +
+        '<div class="tip-row"><span>每笔期望</span><strong class="' + toneClass(exp) + '">' + money(exp, 2) + '</strong></div>' +
+        '<div class="tip-row"><span>净盈亏</span><strong class="' + toneClass(net) + '">' + money(net, 2) + '</strong></div>';
+      tip.hidden = false;
+      moveTip(ev);
+    });
+    el.addEventListener('mousemove', moveTip);
+    el.addEventListener('mouseleave', function(){ tip.hidden = true; });
+  });
+}
+
+function renderProductMatrixChart(m){
+  const host = document.getElementById('productMatrixChart');
+  const tip = document.getElementById('productMatrixTooltip');
+  const foot = document.getElementById('productMatrixFoot');
+  if(tip) tip.hidden = true;
+  if(!host) return;
+  const products = (m.productStats || []).map(withStatInsights);
+  if(!products.length){
+    host.innerHTML = '<div class="empty-state">所选区间暂无品种交易统计</div>';
+    if(foot) foot.textContent = '';
+    return;
+  }
+  host.innerHTML = renderProductMatrixSVG(products);
+  bindProductMatrixTooltip(host, tip);
+  if(foot){
+    const active = products.filter(function(p){ return (Number(p.n) || 0) > 0; });
+    const positive = active.filter(function(p){ return (Number(p.edge) || 0) > 0; }).length;
+    const solid = active.filter(function(p){ return p.sampleGrade === '较可靠' || p.sampleGrade === '样本充分'; }).length;
+    const small = active.filter(function(p){ return p.sampleGrade === '样本较少' || p.sampleGrade === '单边样本'; }).length;
+    foot.textContent = '共 ' + active.length + ' 个品种 · 安全垫 > 0（正期望）' + positive + ' 个 · 样本较可靠/充分 ' + solid + ' 个 · 样本较少/单边样本 ' + small +
+      ' 个。气泡越大表示样本越多；半透明气泡表示样本较少或单边样本。曲线上方为正期望区，曲线下方为负期望区；已标注全部品种名称，悬停可查看完整评估。';
+  }
 }
 
 function renderProductMetricCharts(m){
@@ -2962,6 +3225,7 @@ function renderProductMetricCharts(m){
     winHost.innerHTML = '<div class="empty-state">所选区间暂无品种交易统计</div>';
     payoffHost.innerHTML = '<div class="empty-state">所选区间暂无品种交易统计</div>';
     if(foot) foot.textContent = '';
+    renderProductMatrixChart(m);
     return;
   }
   const sorted = sortProductsForChart(products, state.productChartSort || 'winRate');
@@ -2976,6 +3240,7 @@ function renderProductMetricCharts(m){
     foot.textContent = '共 ' + products.length + ' 个品种 · 样本合计 ' + nf0.format(totalN) +
       ' · 胜率 ≥ 50% 的品种 ' + aboveHalf + ' 个 · 盈亏比 ≥ 1 的品种 ' + aboveOne + ' 个。两图使用相同品种顺序，便于横向比较；盈亏比图对无亏损样本（∞）按封顶高度显示。口径与上方品种表一致（同一品种的商品期权回合、股指期权单子、期货平仓单合并统计）。';
   }
+  renderProductMatrixChart(m);
 }
 
 function renderAttribution(m){
@@ -3040,23 +3305,30 @@ function renderAttribution(m){
   const psBody = document.getElementById('productStatsBody');
   updateSortHeaders('productStatsTable', state.productStatsSortKey, state.productStatsSortDir);
   if(!m.productStats || !m.productStats.length){
-    psBody.innerHTML = '<tr><td colspan="9"><div class="empty-state">所选区间暂无品种交易统计</div></td></tr>';
+    psBody.innerHTML = '<tr><td colspan="12"><div class="empty-state">所选区间暂无品种交易统计</div></td></tr>';
     return;
   }
   const psGetter = productStatsSortValue(state.productStatsSortKey);
   const sortedProducts = m.productStats.slice().sort(function(a, b){
     return compareSortValues(psGetter(a), psGetter(b), state.productStatsSortDir);
   });
-  psBody.innerHTML = sortedProducts.map(function(p){
+  psBody.innerHTML = sortedProducts.map(function(p0){
+    const p = withStatInsights(p0);
     const rate = Math.max(0, Math.min(100, p.winRate));
+    const edge = Number(p.edge) || 0;
     const compAttr = p.composition ? ' title="' + escapeAttr(p.composition) + '"' : '';
+    const ciTxt = p.n ? ('95% ' + Number(p.winRateLow || 0).toFixed(1) + '–' + Number(p.winRateHigh || 0).toFixed(1) + '%') : '—';
     return '<tr>' +
       '<td class="strong">' + escapeHtml(p.name) + '</td>' +
       '<td><span class="tag tag-' + p.tone + '"' + compAttr + '>' + escapeHtml(p.basis) + '</span></td>' +
       '<td class="num">' + nf0.format(p.n) + '</td>' +
-      '<td><div class="rate-cell"><span class="num">' + p.winRate.toFixed(1) + '%</span><span class="rate-bar"><i style="width:' + rate.toFixed(1) + '%"></i></span></div></td>' +
+      '<td><div class="rate-cell"><span class="num">' + p.winRate.toFixed(1) + '%</span><span class="rate-bar"><i style="width:' + rate.toFixed(1) + '%"></i></span></div>' +
+        '<div class="cell-sub">' + ciTxt + '</div></td>' +
       '<td class="num">' + p.payoff.toFixed(2) + '</td>' +
       '<td class="num ' + (p.pf >= 1 ? 'tone-up' : 'tone-down') + '">' + p.pf.toFixed(2) + '</td>' +
+      '<td class="num">' + (p.n ? Number(p.breakevenWinRate || 0).toFixed(1) + '%' : '—') + '</td>' +
+      '<td class="num ' + (edge >= 0 ? 'tone-up' : 'tone-down') + '">' + (p.n ? ((edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct') : '—') + '</td>' +
+      '<td><span class="tag ' + sampleGradeTone(p.sampleGrade) + '">' + escapeHtml(p.sampleGrade || '—') + '</span></td>' +
       '<td class="num tone-up">' + money(p.avgWin, 2) + '</td>' +
       '<td class="num tone-down">-' + money(p.avgLoss, 2, false) + '</td>' +
       '<td class="num strong ' + toneClass(p.net) + '">' + money(p.net, 2) + '</td>' +
