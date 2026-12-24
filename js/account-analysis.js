@@ -1715,7 +1715,7 @@ function renderEpisodeKlineChart(section, data){
   const ohlcEl = body.querySelector('.ep-kline-ohlc');
   const tipEl = body.querySelector('.ep-kline-tooltip');
   const mode = (section._kline && section._kline.mode) || state.klineMode || 'summary';
-  const contract = data.instrument_id || data.underlying || '';
+  const contract = data.note_contract || data.instrument_id || data.underlying || '';
   const chart = createTradingKlineChart(canvas, data, ohlcEl, tipEl, {
     mode: mode,
     onCandleClick: function(bar){

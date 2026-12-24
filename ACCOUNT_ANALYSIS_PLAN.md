@@ -562,6 +562,7 @@ FIFO（先进先出）：平仓时默认先平掉最早开仓的批次。
   - `GET /api/account_analysis/market_note?account=...&date=YYYY-MM-DD&contract=<instrument_id>`
   - 返回 `date/date_dir/contract/comment_key/comment/images[{filename,url}]`；合约键与点评/图片文件名做大小写兼容匹配；
   - 图片 URL 使用相对 API 路径 `/market_image_file/<日期文件夹>/<文件名>?account=<账户>`，前端拼接 `API_BASE` 访问。
+  - **系列键名优先（2026-12-24 修正）**：行情图片/点评键名从该回合成交的期权合约代码提取（如 `y2611-MS-C-9200` / `OI701MSP9800` → `y2611-MS` / `OI701MS`，标准期权 `jm2610-C-1440` → `jm2610`），K 线接口返回 `note_contract`，点击弹窗优先用它查询，避免 MS 等组合系列误查普通标的（`y2611`）的行情资料。
 - 交互细节：
   - K 线画布区分“左键单击”与“拖动平移”：指针移动距离 ≤ 3px 视为点击，触发弹窗；超过 3px 视为拖动，不触发弹窗；
   - 弹窗支持点击遮罩、右上角按钮、Esc 按键关闭；

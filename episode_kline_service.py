@@ -107,6 +107,26 @@ def _safe_name(v):
     return re.sub(r'[^A-Za-z0-9_.-]+', '_', _clean(v))
 
 
+def _market_note_key_from_code(code):
+    """从期权合约代码提取行情图片/点评使用的系列键名。
+
+    例：y2611-MS-C-9200 -> y2611-MS；OI701MSP9800 -> OI701MS；
+        jm2610-C-1440 -> jm2610；SH612P1500 -> SH612。
+    """
+    s = _clean(code)
+    if not s:
+        return ''
+    # 大商所带分隔符格式 base-C-strike / base-P-strike
+    m = re.match(r'^(.+?)-[CP]-\d+(?:\.\d+)?$', s, re.I)
+    if m:
+        return m.group(1)
+    # 郑商所/中金所连写格式 baseCstrike / basePstrike
+    m = re.match(r'^(.+?)[CP]\d+(?:\.\d+)?$', s, re.I)
+    if m:
+        return m.group(1)
+    return s
+
+
 def _num(v, default=0.0):
     if v is None:
         return default
@@ -1110,6 +1130,13 @@ class EpisodeKlineService:
                     })
                     expiry_marker_count += 1
 
+        note_counts = defaultdict(int)
+        for t in episode.get('trades') or []:
+            nk = _market_note_key_from_code(t.get('code'))
+            if nk:
+                note_counts[nk] += 1
+        note_contract = max(note_counts.items(), key=lambda kv: (kv[1], kv[0]))[0] if note_counts else instrument_id
+
         other_episode_ids = sorted({m['episode_id'] for m in markers if not m['is_current']})
         all_episode_ids = sorted({m['episode_id'] for m in markers})
         raw_marker_count = trade_marker_count
@@ -1272,6 +1299,7 @@ class EpisodeKlineService:
             'exchange': exchange,
             'instrument_id': instrument_id,
             'underlying': underlying,
+            'note_contract': note_contract,
             'episode_id': eid,
             'scope': scope,
             'daily': window_bars,
