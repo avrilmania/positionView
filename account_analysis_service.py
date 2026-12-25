@@ -662,6 +662,38 @@ def _sample_grade(n, wins, losses):
     return '样本充分'
 
 
+def _calc_loss_streak(nets):
+    """按时间顺序计算连续亏损（net < 0；0 或盈利会中断连亏）。"""
+    max_run = cur_run = 0
+    max_sum = cur_sum = 0.0
+    max_start = max_end = -1
+    cur_start = -1
+    for i, v in enumerate(nets):
+        if v < 0:
+            if cur_run == 0:
+                cur_start = i
+                cur_sum = 0.0
+            cur_run += 1
+            cur_sum += v
+            if cur_run > max_run or (cur_run == max_run and cur_sum < max_sum):
+                max_run = cur_run
+                max_sum = cur_sum
+                max_start = cur_start
+                max_end = i
+        else:
+            cur_run = 0
+            cur_sum = 0.0
+            cur_start = -1
+    return {
+        'max_run': max_run,
+        'max_sum': max_sum,
+        'max_start_idx': max_start,
+        'max_end_idx': max_end,
+        'current_run': cur_run,
+        'current_sum': cur_sum,
+    }
+
+
 def _calc_stats(nets):
     n = len(nets)
     if n == 0:
@@ -2525,6 +2557,12 @@ class AccountAnalysisService:
 
         comm_nets = [e['net'] for e in completed_eps]
         comm_stats = _calc_stats(comm_nets)
+        comm_streak = _calc_loss_streak(comm_nets)
+        comm_streak_start = None
+        comm_streak_end = None
+        if comm_streak['max_start_idx'] >= 0:
+            comm_streak_start = completed_eps[comm_streak['max_start_idx']]['end_date'].isoformat()
+            comm_streak_end = completed_eps[comm_streak['max_end_idx']]['end_date'].isoformat()
         avg_hold = 0.0
         if completed_eps:
             holds = [max(1, (e['end_date'] - e['start_date']).days + 1) for e in completed_eps]
@@ -2937,6 +2975,11 @@ class AccountAnalysisService:
                 'winRateLow': _round2(comm_stats.get('winRateLow', 0.0)),
                 'winRateHigh': _round2(comm_stats.get('winRateHigh', 0.0)),
                 'sampleGrade': comm_stats.get('sampleGrade', '无样本'),
+                'maxLossStreak': comm_streak['max_run'],
+                'currentLossStreak': comm_streak['current_run'],
+                'maxLossStreakAmount': _round2(comm_streak['max_sum']),
+                'maxLossStreakStart': comm_streak_start,
+                'maxLossStreakEnd': comm_streak_end,
                 'maxWin': _round2(comm_stats['maxWin']), 'maxLoss': _round2(comm_stats['maxLoss']),
                 'sum': _round2(comm_stats['sum']),
             },

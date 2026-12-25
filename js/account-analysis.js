@@ -1323,6 +1323,15 @@ function renderCommodity(m){
   const c = withStatInsights(m.comm);
   const n = c.n;
   const edge = Number(c.edge) || 0;
+  const maxStreak = Number(c.maxLossStreak) || 0;
+  const curStreak = Number(c.currentLossStreak) || 0;
+  let streakSub = '区间内无连续亏损回合';
+  if(maxStreak){
+    const rangeTxt = (c.maxLossStreakStart && c.maxLossStreakEnd)
+      ? (' · ' + String(c.maxLossStreakStart).slice(5) + '→' + String(c.maxLossStreakEnd).slice(5))
+      : '';
+    streakSub = '连亏合计 -' + money(Math.abs(Number(c.maxLossStreakAmount) || 0), 2, false) + rangeTxt;
+  }
   const stats = [
     miniStatHTML('完成回合', nf0.format(n), '已平仓回合'),
     miniStatHTML('胜率', ratioOrDash(c.winRate, n, 1) + (n ? '%' : ''), '净盈亏 &gt; 0'),
@@ -1335,7 +1344,9 @@ function renderCommodity(m){
     miniStatHTML('盈亏平衡胜率', n ? c.breakevenWinRate.toFixed(1) + '%' : '—', '按当前盈亏比需要的最低胜率'),
     miniStatHTML('胜率安全垫', n ? ((edge >= 0 ? '+' : '') + edge.toFixed(1) + 'pct') : '—', '实际胜率 − 平衡胜率', n ? (edge >= 0 ? 'tone-up' : 'tone-down') : ''),
     miniStatHTML('胜率 95% 区间', n ? (c.winRateLow.toFixed(1) + '%–' + c.winRateHigh.toFixed(1) + '%') : '—', 'Wilson 置信区间 · 样本 ' + nf0.format(n)),
-    miniStatHTML('样本评估', n ? escapeHtml(c.sampleGrade) : '—', '盈利 ' + nf0.format(c.wins || 0) + ' / 亏损 ' + nf0.format(c.losses || 0))
+    miniStatHTML('样本评估', n ? escapeHtml(c.sampleGrade) : '—', '盈利 ' + nf0.format(c.wins || 0) + ' / 亏损 ' + nf0.format(c.losses || 0)),
+    miniStatHTML('最大连亏回合', maxStreak ? (maxStreak + ' 回合') : '0 回合', streakSub, maxStreak ? 'tone-down' : ''),
+    miniStatHTML('当前连亏回合', curStreak ? (curStreak + ' 回合') : '0 回合', '区间末连续亏损回合', curStreak ? 'tone-down' : '')
   ];
   document.getElementById('commStats').innerHTML = stats.join('');
   document.getElementById('commCumChart').innerHTML = renderCumChartSVG(m.commPnlSeries);
@@ -2288,6 +2299,85 @@ function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
         c.quadraticCurveTo(x, y, x + rr, y);
         c.closePath();
       };
+      // 阶段标签避让：以蜡烛实体/影线包围盒 + 已放置标签为障碍，优先放到无 K 线的空白区
+      const labelHalfW = Math.max(bodyW / 2, 1.5) + 1.2;
+      const candleRects = vis.map(function(b, i){
+        const ccx = xForLocal(i);
+        const yh = priceToY(b.high), yl = priceToY(b.low);
+        return { x0: ccx - labelHalfW, x1: ccx + labelHalfW, y0: Math.min(yh, yl), y1: Math.max(yh, yl) };
+      });
+      const placedLabels = [];
+      const gap = Math.min(11, Math.max(6, slot * 0.5 + 3));
+      const placeLabel = function(cx, py, tw, th, preferLeft){
+        const yMin = y0 + 2, yMax = Math.max(yMin, y1 - th - 2);
+        const desiredTop = Math.max(yMin, Math.min(yMax, py - th / 2));
+        const evalAtX = function(px, costBase){
+          if(px < x0 + 2 || px + tw > x1 - 2) return null;
+          const lx0 = px - 1.5, lx1 = px + tw + 1.5;
+          const intervals = [];
+          candleRects.forEach(function(r){
+            if(r.x1 >= lx0 && r.x0 <= lx1) intervals.push([r.y0 - 1.5, r.y1 + 1.5]);
+          });
+          placedLabels.forEach(function(r){
+            if(r.x1 >= lx0 && r.x0 <= lx1) intervals.push([r.y0 - 1.5, r.y1 + 1.5]);
+          });
+          intervals.sort(function(a, b){ return a[0] - b[0]; });
+          const merged = [];
+          intervals.forEach(function(iv){
+            const last = merged[merged.length - 1];
+            if(last && iv[0] <= last[1]){ if(iv[1] > last[1]) last[1] = iv[1]; }
+            else merged.push([iv[0], iv[1]]);
+          });
+          let best = null;
+          let cursor = yMin;
+          merged.forEach(function(iv){
+            if(iv[0] - cursor >= th){
+              const lo = cursor, hi = Math.min(iv[0] - th, yMax);
+              if(hi >= lo){
+                const top = Math.max(lo, Math.min(hi, desiredTop));
+                const cost = costBase + Math.abs(top - desiredTop);
+                if(!best || cost < best.cost) best = { px: px, yTop: top, cost: cost };
+              }
+            }
+            if(iv[1] > cursor) cursor = iv[1];
+          });
+          if(yMax + th - cursor >= th){
+            const lo = cursor, hi = yMax;
+            if(hi >= lo){
+              const top = Math.max(lo, Math.min(hi, desiredTop));
+              const cost = costBase + Math.abs(top - desiredTop);
+              if(!best || cost < best.cost) best = { px: px, yTop: top, cost: cost };
+            }
+          }
+          if(!best){
+            let overlap = 0;
+            merged.forEach(function(iv){
+              const a = Math.max(iv[0], desiredTop), b = Math.min(iv[1], desiredTop + th);
+              if(b > a) overlap += b - a;
+            });
+            best = { px: px, yTop: desiredTop, cost: overlap * 100000 + costBase };
+          }
+          return best;
+        };
+        let best = null;
+        const take = function(cand){
+          if(cand && (!best || cand.cost < best.cost)) best = cand;
+        };
+        // 1) 正上方/正下方空白处（标签水平居中于气泡点）
+        take(evalAtX(Math.max(x0 + 2, Math.min(x1 - tw - 2, cx - tw / 2)), 2.5));
+        // 2) 左右两侧由近及远平移，寻找该高度带内无 K 线的位置
+        const maxOx = Math.max(plotW, tw + 8);
+        const stepOx = Math.max(9, Math.round(tw * 0.55));
+        for(let ox = gap; ox <= maxOx; ox += stepOx){
+          const leftPx = cx - ox - tw;
+          const rightPx = cx + ox;
+          take(evalAtX(leftPx, (preferLeft ? 0 : 5) + ox * 0.12));
+          take(evalAtX(rightPx, (preferLeft ? 5 : 0) + ox * 0.12));
+        }
+        if(!best) best = { px: Math.max(x0 + 2, Math.min(x1 - tw - 2, cx - tw / 2)), yTop: desiredTop };
+        placedLabels.push({ x0: best.px, y0: best.yTop, x1: best.px + tw, y1: best.yTop + th });
+        return best;
+      };
       summaryEvents.forEach(function(e){
         const gi = globalIdxForDate(e.bar_date || e.date);
         if(gi === null) return;
@@ -2313,13 +2403,9 @@ function createTradingKlineChart(canvas, data, ohlcEl, tipEl, opts){
         ctx.textBaseline = 'middle';
         const tw = 17;
         const th = 16;
-        const gap = Math.min(11, Math.max(6, slot * 0.5 + 3));
-        let px = meta.net > 0 ? (cx - gap - tw) : (cx + gap);
-        if(px < x0 + 2) px = cx + gap;
-        if(px + tw > x1 - 2) px = cx - gap - tw;
-        px = Math.max(x0 + 2, Math.min(x1 - tw - 2, px));
-        let pyTop = py - th / 2;
-        pyTop = Math.max(y0 + 2, Math.min(y1 - th - 2, pyTop));
+        const place = placeLabel(cx, py, tw, th, meta.net > 0);
+        const px = place.px;
+        const pyTop = place.yTop;
         // 精确价位点 + 引导线
         ctx.globalAlpha = 0.96;
         ctx.fillStyle = meta.color;
@@ -3435,7 +3521,7 @@ function renderRisk(m){
   const worst = r.worst || { pct:0, amount:0, label:'—' };
   const stats = [
     miniStatHTML('最差单日', m.hasEquity ? pct(worst.pct) : '—', m.hasEquity ? ('金额 ' + money(worst.amount, 2)) : '无资金数据', m.hasEquity ? toneClass(worst.amount) : ''),
-    miniStatHTML('最大连亏笔数', r.maxRun ? (r.maxRun + ' 笔') : '0 笔', '股指单子连续亏损'),
+    miniStatHTML('股指最大连亏笔数', r.maxRun ? (r.maxRun + ' 笔') : '0 笔', '股指单子连续亏损'),
     miniStatHTML('风险度峰值', (r.riskVals && r.riskVals.length) ? Number(r.riskPeak || 0).toFixed(1) + '%' : '—', '风险度%(含期权)'),
     miniStatHTML('保证金占用峰值', (r.marginVals && r.marginVals.length) ? Number(r.marginPeak || 0).toFixed(1) + '%' : '—', '保证金 / 权益')
   ];
